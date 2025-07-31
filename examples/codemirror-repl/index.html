@@ -10,10 +10,23 @@
       <nav>
         <button id="play">eval</button>
         <button id="stop">stop</button>
+        <button id="ai-assistant">AI Assistant</button>
       </nav>
       <div class="container">
         <div id="editor"></div>
         <div id="output"></div>
+        <div id="ai-panel" class="ai-panel hidden">
+          <div class="ai-header">
+            <h3>AI Assistant</h3>
+            <button id="ai-close">×</button>
+          </div>
+          <div id="ai-messages" class="ai-messages"></div>
+          <div class="ai-input-container">
+            <input type="text" id="ai-input" placeholder="Ask the AI assistant..." />
+            <button id="ai-send">Send</button>
+          </div>
+          <div id="ai-loading" class="ai-loading hidden">AI is thinking...</div>
+        </div>
       </div>
       <canvas id="roll"></canvas>
     </main>
