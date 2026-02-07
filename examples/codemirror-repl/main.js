@@ -5,9 +5,9 @@ import { drawPianoroll } from '@strudel/draw';
 import './style.css';
 import { initAudioOnFirstClick } from '@strudel/webaudio';
 import { transpiler } from '@strudel/transpiler';
-import { getAudioContext, webaudioOutput, registerSynthSounds } from '@strudel/webaudio';
+import { getAudioContext, webaudioOutput, registerSynthSounds, samples, aliasBank } from '@strudel/webaudio';
 import { registerSoundfonts } from '@strudel/soundfonts';
-import { AIAssistant } from './ai-assistant.js';
+import { createAIAssistant } from './ai-assistant.js';
 
 // init canvas
 const canvas = document.getElementById('roll');
@@ -33,8 +33,15 @@ const editor = new StrudelMirror({
       aiAssistant.forwardError(error);
     }
   },
+  onError: (error) => {
+    // Forward scheduler/runtime errors to AI assistant
+    if (aiAssistant) {
+      aiAssistant.forwardError(error);
+    }
+  },
   prebake: async () => {
-    initAudioOnFirstClick(); // needed to make the browser happy (don't await this here..)
+    initAudioOnFirstClick();
+    const ds = 'https://raw.githubusercontent.com/felixroos/dough-samples/main';
     const loadModules = evalScope(
       import('@strudel/core'),
       import('@strudel/draw'),
@@ -42,7 +49,17 @@ const editor = new StrudelMirror({
       import('@strudel/tonal'),
       import('@strudel/webaudio'),
     );
-    await Promise.all([loadModules, registerSynthSounds(), registerSoundfonts()]);
+    await Promise.all([
+      loadModules,
+      registerSynthSounds(),
+      registerSoundfonts(),
+      // strudel.json has all Dirt-Samples (bd, sd, hh, cp, cr, lt, mt, ht, sn, etc.)
+      // Dirt-Samples.json from dough-samples only has 9 sounds (casio, jazz, etc.)
+      samples('https://raw.githubusercontent.com/tidalcycles/Dirt-Samples/master/strudel.json'),
+      samples(`${ds}/tidal-drum-machines.json`),
+      samples(`${ds}/Dirt-Samples.json`),
+    ]);
+    aliasBank(`${ds}/tidal-drum-machines-alias.json`);
   },
 });
 
@@ -50,4 +67,6 @@ document.getElementById('play').addEventListener('click', () => editor.evaluate(
 document.getElementById('stop').addEventListener('click', () => editor.stop());
 
 // Initialize AI Assistant
-aiAssistant = new AIAssistant(editor);
+aiAssistant = createAIAssistant(editor, {
+  apiKey: 'plln_sk_Rv7uYjvQ8E7Fo6NrHMWtv8KhCNlCRQ2a',
+});

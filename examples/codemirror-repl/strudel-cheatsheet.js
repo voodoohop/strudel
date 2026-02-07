@@ -1,496 +1,174 @@
-// Strudel Language Cheatsheet
-// Comprehensive reference for AI assistant prompts
-
-export const strudelCheatsheet = `# Strudel Language Cheatsheet
-
-A comprehensive reference for the Strudel live coding language - a JavaScript implementation of Tidal Cycles for algorithmic pattern making and music composition.
-
-## Table of Contents
-- [Basic Concepts](#basic-concepts)
-- [Mini-Notation Syntax](#mini-notation-syntax)
-- [Samples](#samples)
-- [Notes and Scales](#notes-and-scales)
-- [Time Modifiers](#time-modifiers)
-- [Audio Effects](#audio-effects)
-- [Pattern Functions](#pattern-functions)
-- [Conditional Modifiers](#conditional-modifiers)
-- [Random Functions](#random-functions)
-- [Input/Output](#input-output)
-- [Synths](#synths)
-- [Examples](#examples)
-
-## Basic Concepts
-
-### Cycles
-- Everything in Strudel happens within **cycles** (default 1 second)
-- Events are distributed evenly within each cycle
-- Adding more events makes each event shorter, not the cycle longer
-
-### Pattern Strings
-- Use double quotes \`"pattern"\` for single-line mini-notation
-- Use backticks \`\`pattern\`\` for multi-line patterns
-- Use single quotes \`'text'\` for literal strings (not parsed as patterns)
-
-## Mini-Notation Syntax
-
-### Basic Sequences
-\`\`\`javascript
-// Space-separated events in one cycle
-s("bd sd hh cp")
-
-// Multiple cycles with commas
-s("bd sd, hh*8")
-\`\`\`
-
-### Grouping and Subdivision
-\`\`\`javascript
-// Square brackets create subdivisions
-s("bd [sd cp] hh")  // sd and cp share one beat
-
-// Nested subdivisions
-s("bd [sd [cp hh]] rim")
-\`\`\`
-
-### Repetition and Speed
-\`\`\`javascript
-// Multiply with *
-s("bd*4")           // Play bd 4 times per cycle
-s("[bd sd]*2")      // Repeat pattern twice per cycle
-
-// Divide with /
-s("bd sd/2")        // Pattern plays over 2 cycles
-s("[bd sd cp]/3")   // Pattern plays over 3 cycles
-\`\`\`
-
-### Rests and Holds
-\`\`\`javascript
-// ~ represents silence/rest
-s("bd ~ sd ~")
-
-// _ holds previous event
-s("bd _ sd _")
-\`\`\`
-
-### Alternation
-\`\`\`javascript
-// < > alternates between options each cycle
-s("bd <sd cp>")     // Alternates: bd sd, bd cp, bd sd...
-
-// ! repeats current choice
-s("bd <sd!3 cp>")   // sd plays 3 times before switching
-\`\`\`
-
-### Polyrhythms
-\`\`\`javascript
-// { } creates polyrhythms (different cycle lengths)
-s("{bd sd, hh*3}")  // bd sd in 2 steps, hh*3 in 3 steps
-\`\`\`
-
-### Euclidean Rhythms
-\`\`\`javascript
-// (steps, pulses) creates euclidean patterns
-s("bd(3,8)")        // 3 bd hits distributed over 8 steps
-s("bd(5,8,2)")      // 5 hits over 8 steps, rotated by 2
-\`\`\`
-
-## Samples
-
-### Default Sample Names
-\`\`\`javascript
-// Drum samples
-s("bd sd rim cp hh oh cr rd")  // Basic drum kit
-s("ht mt lt")                  // Toms
-s("sh cb tb perc misc fx")     // Percussion & effects
-\`\`\`
-
-### Sample Banks
-\`\`\`javascript
-// Use specific drum machines
-s("bd sd hh").bank("RolandTR808")
-s("bd sd hh").bank("RolandTR909")
-
-// Pattern banks
-s("bd sd hh").bank("<RolandTR808 RolandTR909>")
-\`\`\`
-
-### Sample Selection
-\`\`\`javascript
-// Select specific samples with n()
-s("hh*8").n("0 1 2 3")        // Cycle through 4 hihat samples
-s("bd").n("<0 1 2>")          // Alternate between 3 kick samples
-\`\`\`
-
-### Custom Samples
-\`\`\`javascript
-// Load custom samples
-samples({
-  kick: 'https://example.com/kick.wav',
-  snare: 'https://example.com/snare.wav'
-})
-
-s("kick snare")
-\`\`\`
-
-## Notes and Scales
-
-### Basic Notes
-\`\`\`javascript
-// Chromatic notes
-note("c d e f g a b")
-note("c3 d3 e3")              // Specific octaves
-note("c# db")                 // Sharps and flats
-\`\`\`
-
-### Scales and Modes
-\`\`\`javascript
-// Scale degrees (0-based)
-note("0 2 4 7").scale("C major")
-note("0 1 2 3").scale("C minor")
-
-// Common scales
-.scale("major")      // Ionian
-.scale("minor")      // Natural minor
-.scale("dorian")
-.scale("mixolydian")
-.scale("pentatonic")
-.scale("blues")
-\`\`\`
-
-### MIDI Numbers
-\`\`\`javascript
-// Direct MIDI note numbers
-n("60 64 67 72")              // C major chord
-\`\`\`
-
-## Time Modifiers
-
-### Speed Control
-\`\`\`javascript
-// Fast/slow
-.fast(2)            // Double speed
-.slow(2)            // Half speed
-.fast("<1 2 4>")    // Variable speed
-
-// Early/late timing
-.early(0.1)         // Play 0.1 cycles early
-.late(0.1)          // Play 0.1 cycles late
-\`\`\`
-
-### Rhythm Manipulation
-\`\`\`javascript
-// Swing
-.swing()            // Default swing
-.swing(0.1)         // Custom swing amount
-
-// Humanize timing
-.jux(rev)           // Different pattern in each ear
-.sometimes(rev)     // Sometimes reverse
-\`\`\`
-
-## Audio Effects
-
-### Filters
-\`\`\`javascript
-// Low-pass filter
-.lpf(1000)          // Cutoff frequency
-.lpq(1000, 10)      // With resonance (Q factor)
-
-// High-pass filter
-.hpf(200)
-.hpq(200, 5)
-
-// Band-pass filter
-.bpf(1000)
-.bpq(1000, 10)
-
-// Vowel filter
-.vowel("a e i o u")
-\`\`\`
-
-### Modulation
-\`\`\`javascript
-// Amplitude modulation
-.am(4)              // Tremolo at 4Hz
-.tremolo(4)         // Same as am
-
-// Frequency modulation
-.fm(200)            // FM synthesis
-.fmh(2)             // FM harmonicity
-.fmi(10)            // FM intensity
-\`\`\`
-
-### Spatial Effects
-\`\`\`javascript
-// Reverb
-.room(0.5)          // Room size
-.size(0.8)          // Reverb size
-
-// Delay
-.delay(0.25)        // Delay time
-.delaytime(0.5)     // Delay time
-.delayfeedback(0.6) // Feedback amount
-
-// Panning
-.pan("0 0.5 1")     // Left, center, right
-.panspread()        // Auto-spread across stereo field
-\`\`\`
-
-### Distortion
-\`\`\`javascript
-// Overdrive/distortion
-.distort(0.5)       // Distortion amount
-.crush(4)           // Bit crushing
-.shape(0.8)         // Wave shaping
-\`\`\`
-
-### Dynamics
-\`\`\`javascript
-// Volume
-.gain(0.8)          // Overall gain
-.amp(0.5)           // Same as gain
-
-// Envelope
-.attack(0.1)        // Attack time
-.decay(0.2)         // Decay time
-.sustain(0.7)       // Sustain level
-.release(0.5)       // Release time
-\`\`\`
-
-## Pattern Functions
-
-### Transformations
-\`\`\`javascript
-// Reverse
-.rev()              // Reverse pattern
-.palindrome()       // Forward then backward
-
-// Rotation
-.rotate(1)          // Rotate by 1 step
-.rotate("<0 1 2>")  // Variable rotation
-
-// Repetition
-.ply(3)             // Repeat each event 3 times
-.stutter(4)         // Stutter effect
-\`\`\`
-
-### Combination
-\`\`\`javascript
-// Layer patterns
-stack(
-  s("bd*4"),
-  s("hh*8"),
-  s("~ sd ~ sd")
-)
-
-// Sequence patterns
-cat(
-  s("bd sd"),
-  s("hh*4")
-)
-\`\`\`
-
-### Selection
-\`\`\`javascript
-// Choose randomly
-choose(["bd", "sd", "cp"])
-
-// Weighted choice
-wchoose([
-  ["bd", 3],    // Weight 3
-  ["sd", 1]     // Weight 1
-])
-\`\`\`
-
-## Conditional Modifiers
-
-### Probability
-\`\`\`javascript
-// Sometimes apply function
-.sometimes(rev)           // 50% chance
-.often(rev)              // 75% chance
-.rarely(rev)             // 25% chance
-.almostNever(rev)        // 10% chance
-.almostAlways(rev)       // 90% chance
-
-// Custom probability
-.sometimesBy(0.3, rev)   // 30% chance
-\`\`\`
-
-### Conditional Logic
-\`\`\`javascript
-// Apply on specific cycles
-.when(x => x % 4 == 0, rev)     // Every 4th cycle
-.unless(x => x % 2 == 0, rev)   // Skip even cycles
-
-// Mask patterns
-.mask("1 0 1 0")         // Only play on 1s
-.unmask("0 1 0 1")       // Inverse of mask
-\`\`\`
-
-## Random Functions
-
-### Random Values
-\`\`\`javascript
-// Random numbers
-rand                // 0 to 1
-irand(8)           // 0 to 7 (integers)
-range(20, 20000)   // Random in range
-
-// Random choice
-choose(["a", "b", "c"])
-wchoose([["a", 3], ["b", 1]])  // Weighted
-
-// Perlin noise
-perlin.range(200, 2000)  // Smooth random values
-\`\`\`
-
-### Chaos and Randomness
-\`\`\`javascript
-// Shuffle
-.shuffle(4)        // Shuffle every 4 cycles
-.scramble(8)       // Scramble pattern
-
-// Degradation
-.degrade(0.2)      // 20% chance to skip events
-.degradeBy(0.5)    // 50% degradation
-\`\`\`
-
-## Input/Output
-
-### MIDI
-\`\`\`javascript
-// MIDI input
-.ccv(1)            // CC value 1
-.ccn(1)            // CC number 1
-
-// MIDI output
-.midi()            // Send to MIDI
-.midichan(2)       // MIDI channel 2
-\`\`\`
-
-### OSC
-\`\`\`javascript
-// OSC output
-.osc()             // Send OSC messages
-.oscport(8000)     // OSC port
-\`\`\`
-
-### Audio Input
-\`\`\`javascript
-// Microphone input
-.mic()             // Use microphone
-.in(0)             // Audio input 0
-\`\`\`
-
-## Synths
-
-### Built-in Synths
-\`\`\`javascript
-// Basic synths
-.s("sawtooth")     // Sawtooth wave
-.s("sine")         // Sine wave
-.s("square")       // Square wave
-.s("triangle")     // Triangle wave
-
-// Complex synths
-.s("piano")        // Piano synth
-.s("bass")         // Bass synth
-.s("pad")          // Pad synth
-.s("lead")         // Lead synth
-\`\`\`
-
-### Synth Parameters
-\`\`\`javascript
-// Oscillator control
-.wave("sawtooth")  // Waveform
-.freq(440)         // Frequency in Hz
-
-// Filter envelope
-.cutoff(1000)      // Filter cutoff
-.resonance(5)      // Filter resonance
-\`\`\`
-
-## Examples
-
-### Basic Drum Pattern
-\`\`\`javascript
-stack(
-  s("bd*4"),
-  s("~ sd ~ sd"),
-  s("hh*8").gain(0.3),
-  s("~ ~ oh ~").gain(0.5)
-)
-\`\`\`
-
-### Melodic Pattern
-\`\`\`javascript
-note("0 2 [4 7] 5")
-  .scale("C minor")
-  .s("piano")
-  .lpf(sine.range(200, 2000))
-  .room(0.3)
-\`\`\`
-
-### Polyrhythmic Pattern
-\`\`\`javascript
-stack(
-  s("bd(3,8)"),
-  s("sd(5,16)").gain(0.7),
-  s("hh*16").sometimes(rev).gain(0.4)
-)
-\`\`\`
-
-### Generative Pattern
-\`\`\`javascript
-note(choose([0,2,4,7,9]))
-  .scale(choose(["major", "minor", "dorian"]))
-  .s("piano")
-  .sometimes(x => x.fast(2))
-  .rarely(rev)
-  .lpf(perlin.range(400, 4000))
-\`\`\`
-
-### Complex Composition
-\`\`\`javascript
-stack(
-  // Drums
-  s("bd*4").mask("1 1 1 <1 0>"),
-  s("~ sd ~ sd").sometimes(ply(2)),
-  s("hh*16").degrade(0.1).gain(0.3),
-  
-  // Bass
-  note("c2*4").when(x => x % 8 >= 4, x => x.add(7))
-    .s("sawtooth").lpf(800).gain(0.8),
-  
-  // Lead
-  note("0 2 4 7".fast("<1 2 4>"))
-    .scale("C minor")
-    .s("square")
-    .lpf(sine.range(800, 3200))
-    .delay(0.125).room(0.4)
-    .pan(sine.range(0, 1))
-).slow(2)
-\`\`\`
-
-## Tips and Best Practices
-
-1. **Start Simple**: Begin with basic patterns and gradually add complexity
-2. **Use Comments**: Add \`//\` comments to document your patterns
-3. **Layer Gradually**: Build compositions by stacking simple patterns
-4. **Experiment with Randomness**: Use \`sometimes\`, \`choose\`, and \`rand\` for variation
-5. **Control Dynamics**: Use \`.gain()\` to balance different elements
-6. **Add Space**: Use rests (\`~\`) and filters to create breathing room
-7. **Save Patterns**: Use the REPL's save functionality for your creations
-
-## Resources
-
-- [Strudel REPL](https://strudel.cc/) - Main live coding environment
-- [Strudel Documentation](https://strudel.cc/learn/) - Complete learning resources
-- [Tidal Cycles](https://tidalcycles.org/) - Original pattern language
-- [Examples](https://strudel.cc/examples/) - Community patterns and compositions
-
----
-
-*This cheatsheet covers the core Strudel language features. For the most up-to-date information and advanced features, visit the official Strudel documentation.*`;
-
-export default strudelCheatsheet;
+// Strudel Language Reference — comprehensive, information-dense
+// Injected into AI assistant system prompt
+// NOTE: No markdown fenced code blocks (triple backticks) — they break JS template literals.
+// Code examples use 4-space indentation instead.
+
+export const strudelCheatsheet = [
+  `# Strudel Reference`,
+  `Strudel = JavaScript Tidal Cycles for live coding music in the browser.`,
+  `Everything loops in cycles (~2s default). More events per cycle = each shorter.`,
+  ``,
+  `## Mini-Notation (inside quotes)`,
+  `Spaces=sequence s("bd sd hh cp") | [] subdivide s("bd [sd cp] hh")`,
+  `* repeat s("hh*8") | / slow s("[bd sd]/3") spans 3 cycles`,
+  `<> alternate s("bd <sd cp>") one per cycle | ~ rest s("bd ~ sd ~")`,
+  `, parallel s("bd sd, hh*4") simultaneous | ! replicate note("c!3 e")`,
+  `@ elongate note("c@3 e") c=3/4 | () euclidean s("bd(3,8)")`,
+  `{} polymeter | : sample# s("hh:0 hh:1 hh:2")`,
+  `Use JS template literals (backticks) for multi-line mini-notation strings.`,
+  ``,
+  `## Multiple Patterns`,
+  `$: plays patterns simultaneously. _$: mutes a pattern.`,
+  `    $: s("bd*4, [~ sd]*2, [~ hh]*4").bank("RolandTR909")`,
+  `    $: note("<c2 bb1 f2 eb2>*4").s("sawtooth").lpf(800)`,
+  ``,
+  `## Sounds`,
+  `s() = sound(). Sample index: n() or :N in mini-notation.`,
+  ``,
+  `### Dirt-Samples (bare names, always loaded)`,
+  `Drums: bd(24) sd(2) sn(52) hh(13) cp(2) cr(6) lt(16) mt(16) ht(16) rm(2) cb(1) rs(1)`,
+  `808 variants: 808bd 808sd 808oh 808hc 808cy 808ht 808lt 808mt`,
+  `Other: arpy bass casio crow east feel future gabba gretsch hand haw ho house`,
+  `industrial insect jazz jungle jvbass less metal moog mouth numbers peri pluck`,
+  `rave sax sid space stab tabla tech wind wobble`,
+  `(Number in parens = how many samples, select with n() or :N)`,
+  ``,
+  `### Drum machines via .bank() (tidal-drum-machines loaded)`,
+  `s("bd sd hh oh").bank("RolandTR909")`,
+  `Standard names: bd sd hh oh cp cb rs rim lt mt ht cr rd`,
+  `Banks: RolandTR808 RolandTR909 RolandTR707 RolandTR505 RolandTR606 RolandTR626`,
+  `AkaiLinn CasioRZ1 BossDR110 BossDR55 EmuDrumulator KorgKPR77 KorgMinipops`,
+  `LinnLM1 LinnLM2 OberheimDMX YamahaRX5`,
+  `Short aliases: TR808 TR909 TR707 TR505 TR606 Linn RZ1 DR110 DMX`,
+  ``,
+  `### Synth oscillators`,
+  `sawtooth, square, triangle, sine (use with note() or n().scale())`,
+  ``,
+  `### GM Soundfonts (gm_ prefix)`,
+  `gm_piano gm_epiano1 gm_epiano2 gm_acoustic_bass gm_electric_bass_pick`,
+  `gm_synth_bass_1 gm_synth_bass_2 gm_electric_guitar_clean gm_electric_guitar_muted`,
+  `gm_electric_guitar_jazz gm_acoustic_guitar_nylon gm_acoustic_guitar_steel`,
+  `gm_synth_strings_1 gm_synth_strings_2 gm_voice_oohs gm_choir_aahs`,
+  `gm_xylophone gm_vibraphone gm_marimba gm_accordion gm_harmonica`,
+  `gm_clavinet gm_percussive_organ gm_blown_bottle gm_flute gm_trumpet`,
+  `gm_trombone gm_french_horn gm_sitar gm_banjo`,
+  ``,
+  `## Notes & Scales`,
+  `note("c d e f g a b") letter notes | note("c2 e3 g4") with octave`,
+  `Sharps/flats: note("c# db eb f# bb") | MIDI: note("48 52 55").s("piano")`,
+  `n() + .scale() for scale degrees: n("0 2 4 7").scale("C:minor").s("piano")`,
+  `Scales: C:major C:minor C:dorian C:mixolydian C:lydian C:phrygian C:locrian`,
+  `C:minor:pentatonic C:major:pentatonic C:blues C:chromatic C:whole:tone`,
+  `With octave: "C4:minor" | Automate: .scale("<C:major D:dorian>/4")`,
+  `Chords: note("<Cm Fm Gm Ab>").voicing()`,
+  ``,
+  `## Tempo`,
+  `setcps(0.5) cycles/sec (default). setcpm(135/4) for BPM in 4/4.`,
+  ``,
+  `## Effects`,
+  `Filters: .lpf(freq) low-pass | .lpq(q) resonance | .hpf(freq) high-pass | .bpf(freq) band-pass | .vowel("a e i o u")`,
+  `Filter Envelope: .lpenv(amt) .lpa(t) .lpd(t) .lps(l) .lpr(t)`,
+  `Amp Envelope: .attack(t) .decay(t) .sustain(l) .release(t) | .adsr(".01:.1:.5:.2")`,
+  `Dynamics: .gain(0-1) patternable | .velocity(0-1)`,
+  `Delay: .delay(wet) .delaytime(cycles) .delayfeedback(amt) | shorthand .delay(".5:.125:.6")`,
+  `Reverb: .room(amt) .roomsize(sz) .roomlp(freq)`,
+  `Distortion: .distort(amt) .crush(bits) .coarse(amt) .shape(amt)`,
+  `Spatial: .pan("0 .5 1") 0=left 1=right | .phaser(spd) .phaserdepth(d)`,
+  `Playback: .speed(rate) (-1=reverse) | .clip(len) | .begin(0-1) .end(0-1) | .cut(group)`,
+  ``,
+  `## Time`,
+  `.fast(n) = * | .slow(n) = / | .early(cycles) | .late(cycles)`,
+  ``,
+  `## Signals (continuous 0-1)`,
+  `sine saw tri square cosine | rand perlin | irand(n)`,
+  `.range(min,max) set range | .segment(n) discretize | sine2 etc = -1..1`,
+  `Ex: s("hh*16").lpf(saw.range(500,4000).slow(4))`,
+  ``,
+  `## Pattern Effects`,
+  `.rev() reverse | .jux(fn) fn on right channel | .juxBy(amt,fn)`,
+  `.add(n) add to values | .ply(n) repeat events | .struct("x*8") restructure`,
+  `.off(time,fn) offset copy | .mask(pat) mute | .reset(pat) restart`,
+  `.echoWith(n,time,fn) echo | .layer(fn1,fn2) multiple transforms`,
+  `.sometimes(fn) 50% | .often(fn) 75% | .rarely(fn) 25%`,
+  `.sometimesBy(p,fn) | .when(cond,fn) | .degrade() .degradeBy(p)`,
+  ``,
+  `## Factories`,
+  `stack(a,b,c) simultaneous | cat(a,b,c) one/cycle | seq(a,b,c) all in 1 cycle`,
+  `arrange([4,patA],[2,patB]) | run(n) 0..n-1 | silence`,
+  ``,
+  `## Example Songs`,
+  ``,
+  `### Minimal Techno`,
+  `    stack(`,
+  `      s("bd*4").gain(.8),`,
+  `      s("~ sd").bank("RolandTR909"),`,
+  `      s("hh*8").gain("[.3 .6]*4").bank("RolandTR909"),`,
+  `      note("<c2 c2 eb2 c2>*2").s("sawtooth")`,
+  `        .lpf(sine.range(200,1200).slow(8)).lpq(8).gain(.5)`,
+  `    )`,
+  ``,
+  `### Jazz Chords + Walking Bass`,
+  `    setcps(.45)`,
+  `    stack(`,
+  `      note("<[Dm7 G7] [Cm7 F7] [Bbm7 Eb7] [Am7 D7]>").voicing()`,
+  `        .s("gm_epiano1").gain(.6).room(.3),`,
+  `      note("<[d2 f2 a2 g2] [c2 e2 g2 f2] [bb1 d2 f2 eb2] [a1 c#2 e2 d2]>")`,
+  `        .s("gm_acoustic_bass").gain(.7)`,
+  `    )`,
+  ``,
+  `### Ambient Pad`,
+  `    n("<[0,4,7] [2,5,9] [4,7,11] [0,3,7]>/2")`,
+  `      .scale("C4:minor").s("gm_synth_strings_1")`,
+  `      .attack(.5).release(2).room(.8).delay(".3:.25:.5")`,
+  `      .lpf(sine.range(800,3000).slow(16))`,
+  ``,
+  `### Drum & Bass`,
+  `    stack(`,
+  `      s("bd [~ bd] ~ bd, ~ sd:1").gain(.9),`,
+  `      s("hh*8").gain("[.4 .7]*4").speed("1 1.2"),`,
+  `      note("<[c2 ~ c2 ~] [c2 ~ eb2 ~] [f1 ~ f1 ~] [g1 ~ bb1 ~]>*2")`,
+  `        .s("sawtooth").lpf(600).lpq(6).gain(.6).clip(.5)`,
+  `    )`,
+  ``,
+  `### Dub Reggae`,
+  `    $: note("[~ [<[d3,a3,f4]!2 [d3,bb3,g4]!2> ~]]*2")`,
+  `      .s("gm_electric_guitar_muted").delay(.5)`,
+  `    $: s("bd rim").bank("RolandTR707").delay(.5)`,
+  `    $: n("<4 [3@3 4] [<2 0> ~@16] ~>")`,
+  `      .scale("D4:minor").s("gm_accordion:2").room(2).gain(.5)`,
+  `    $: n("[0 [~ 0] 4 [3 2] [0 ~] [0 ~] <0 2> ~]/2")`,
+  `      .scale("D2:minor").s("sawtooth,triangle").lpf(800)`,
+  ``,
+  `### Funk Groove`,
+  `    setcps(.5)`,
+  `    stack(`,
+  `      s("bd*2, ~ sd").bank("RolandTR707").room("0 .1"),`,
+  `      s("hh*4").begin(.2).end(.25).release(.02).gain(.3)`,
+  `        .bank("RolandTR707").late(.02),`,
+  `      note("<[a2,g3,c4,e4] ~ [g3,c4,e4](3,8) ~>")`,
+  `        .s("gm_epiano1:5").decay(.2).gain(.7),`,
+  `      note("<[a1 [~ [g2 a2]] [g1 g#1] [a1 [g2 a2]]]>")`,
+  `        .s("gm_electric_bass_pick:1").release(.1)`,
+  `    ).fast(2)`,
+  ``,
+  `### Generative Arpeggio`,
+  `    n("0 [2 4] <3 5> [~ <4 1>]".add("<0 [0,2,4]>"))`,
+  `      .off(1/8, x=>x.add(4).gain(.5))`,
+  `      .scale("C5:minor").release(.5)`,
+  `      .s("gm_xylophone").room(.5).delay(".3:.125:.5")`,
+  ``,
+  `### Acid House`,
+  `    stack(`,
+  `      s("bd*4, [~ cp]*2, [~ hh]*4").bank("RolandTR909"),`,
+  `      note("<c2 c2 [c2 eb2] [c2 g1]>*4")`,
+  `        .s("sawtooth").lpf(sine.range(200,3000).slow(4))`,
+  `        .lpq(12).lpenv(4).lpa(.01).lpd(.15).gain(.6)`,
+  `    )`,
+  ``,
+  `## Key Rules`,
+  `- s() = sound() | note() takes names/MIDI, n() takes scale degrees or sample#`,
+  `- Almost anything patternable: .lpf("200 1000") .gain("[.3 .8]*4")`,
+  `- Signals modulate any param: .lpf(sine.range(200,2000))`,
+  `- Scale format: "Root:mode" with colon — "C:minor" not "C minor"`,
+  `- .hush() silences a pattern`,
+].join('\n');
