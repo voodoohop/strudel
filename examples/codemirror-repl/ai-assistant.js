@@ -5,8 +5,53 @@
 
 import { strudelCheatsheet } from './strudel-cheatsheet.js';
 
-export function createAIAssistant(editor, { apiKey = '' } = {}) {
-  const apiUrl = 'https://gen.pollinations.ai/v1/chat/completions';
+const STORAGE_KEY = 'strudel_pollinations_api_key';
+const API_BASE = 'https://gen.pollinations.ai';
+
+// --- BYOP Auth ---
+
+function initAuth() {
+  // 1. Check URL hash for api_key (redirect back from enter.pollinations.ai)
+  const hash = window.location.hash;
+  if (hash.includes('api_key=')) {
+    const params = new URLSearchParams(hash.slice(1));
+    const key = params.get('api_key');
+    if (key) {
+      localStorage.setItem(STORAGE_KEY, key);
+      // Clean hash from URL without reload
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }
+  // 2. Return stored key or null (anonymous)
+  return localStorage.getItem(STORAGE_KEY) || null;
+}
+
+function isUserKey(key) {
+  return !!key;
+}
+
+function redirectToAuth() {
+  const redirectUrl = encodeURIComponent(window.location.href.split('#')[0]);
+  window.location.href = `https://enter.pollinations.ai/authorize?redirect_url=${redirectUrl}&models=claude-large,gemini,kimi&expiry=30&permissions=profile,balance`;
+}
+
+async function fetchUserInfo(apiKey) {
+  try {
+    const [profileRes, balanceRes] = await Promise.all([
+      fetch(`${API_BASE}/account/profile`, { headers: { 'Authorization': `Bearer ${apiKey}` } }),
+      fetch(`${API_BASE}/account/balance`, { headers: { 'Authorization': `Bearer ${apiKey}` } }),
+    ]);
+    const profile = profileRes.ok ? await profileRes.json() : null;
+    const balance = balanceRes.ok ? await balanceRes.json() : null;
+    return { profile, balance };
+  } catch {
+    return { profile: null, balance: null };
+  }
+}
+
+export function createAIAssistant(editor, { apiKey: initialKey = '' } = {}) {
+  const apiUrl = `${API_BASE}/v1/chat/completions`;
+  let apiKey = initAuth();
   const messages = [];
   const messageQueue = [];
   const state = {
@@ -24,6 +69,72 @@ export function createAIAssistant(editor, { apiKey = '' } = {}) {
   const input = document.getElementById('ai-input');
   const sendBtn = document.getElementById('ai-send');
   const loading = document.getElementById('ai-loading');
+  const modelSelect = document.getElementById('ai-model');
+  const userBar = document.getElementById('ai-user-bar');
+
+  // --- user info ---
+
+  const updateUserBar = (profile, balance) => {
+    if (!userBar) return;
+    if (isUserKey(apiKey) && (profile || balance)) {
+      const name = profile?.name || profile?.githubUsername || profile?.email || 'Connected';
+      const bal = balance?.balance != null ? `${Number(balance.balance).toFixed(1)} pollen` : '';
+      userBar.innerHTML = `
+        <div class="ai-user-info">
+          <span class="ai-user-name">${name}</span>
+          ${bal ? `<span class="ai-user-balance">${bal}</span>` : ''}
+        </div>
+        <button id="ai-disconnect" class="ai-disconnect-btn" title="Disconnect">×</button>
+      `;
+      userBar.querySelector('#ai-disconnect')?.addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_KEY);
+        apiKey = null;
+        stopBalanceRefresh();
+        updateUserBar(null, null);
+      });
+    } else if (isUserKey(apiKey)) {
+      userBar.innerHTML = `
+        <div class="ai-user-info"><span class="ai-user-name">Connected</span></div>
+        <button id="ai-disconnect" class="ai-disconnect-btn" title="Disconnect">×</button>
+      `;
+      userBar.querySelector('#ai-disconnect')?.addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_KEY);
+        apiKey = null;
+        stopBalanceRefresh();
+        updateUserBar(null, null);
+      });
+    } else {
+      userBar.innerHTML = `<button id="ai-connect" class="ai-connect-btn">Connect with Pollinations</button>`;
+      userBar.querySelector('#ai-connect')?.addEventListener('click', redirectToAuth);
+    }
+  };
+
+  // Fetch user info if we have a user key, refresh balance every 30s
+  let cachedProfile = null;
+  let balanceInterval = null;
+
+  const refreshUserInfo = async () => {
+    if (!isUserKey(apiKey)) return;
+    const { profile, balance } = await fetchUserInfo(apiKey);
+    if (profile) cachedProfile = profile;
+    updateUserBar(cachedProfile, balance);
+  };
+
+  const startBalanceRefresh = () => {
+    if (balanceInterval) clearInterval(balanceInterval);
+    balanceInterval = setInterval(refreshUserInfo, 30000);
+  };
+
+  const stopBalanceRefresh = () => {
+    if (balanceInterval) { clearInterval(balanceInterval); balanceInterval = null; }
+  };
+
+  if (isUserKey(apiKey)) {
+    refreshUserInfo();
+    startBalanceRefresh();
+  } else {
+    updateUserBar(null, null);
+  }
 
   // --- helpers ---
 
@@ -33,10 +144,22 @@ export function createAIAssistant(editor, { apiKey = '' } = {}) {
     return div.innerHTML;
   };
 
-  const formatContent = (content) =>
+  const formatContent = (content, { maxCodeLines = 0 } = {}) =>
     content
-      .replace(/<code>([\s\S]*?)<\/code>/g, (_, code) =>
-        `<div class="code-block-container"><pre><code>${escapeHtml(code.trim())}</code></pre></div>`)
+      .replace(/<code>([\s\S]*?)<\/code>/g, (_, code) => {
+        const trimmed = code.trim();
+        let displayed = trimmed;
+        let hiddenHeader = '';
+        if (maxCodeLines > 0) {
+          const lines = trimmed.split('\n');
+          if (lines.length > maxCodeLines) {
+            const hidden = lines.length - maxCodeLines;
+            displayed = lines.slice(-maxCodeLines).join('\n');
+            hiddenHeader = `<div class="code-truncated-hint">▲ ${hidden} line${hidden > 1 ? 's' : ''} above</div>`;
+          }
+        }
+        return `<div class="code-block-container">${hiddenHeader}<pre><code>${escapeHtml(displayed)}</code></pre></div>`;
+      })
       .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
       .replace(/\n/g, '<br>');
 
@@ -73,16 +196,20 @@ export function createAIAssistant(editor, { apiKey = '' } = {}) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
+        ...(apiKey && { 'Authorization': `Bearer ${apiKey}` }),
       },
       body: JSON.stringify({
-        model: 'openai-fast',
+        model: modelSelect.value,
         messages: msgs,
         stream: true,
         temperature: 0.7,
       }),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      let body = '';
+      try { body = await response.text(); } catch {}
+      throw new Error(`HTTP ${response.status}${body ? ': ' + body : ''}`);
+    }
 
     // create message element for streaming into
     const el = document.createElement('div');
@@ -111,7 +238,7 @@ export function createAIAssistant(editor, { apiKey = '' } = {}) {
           const delta = chunk.choices?.[0]?.delta?.content;
           if (delta) {
             fullText += delta;
-            el.innerHTML = formatContent(fullText);
+            el.innerHTML = formatContent(fullText, { maxCodeLines: 20 });
             scrollToBottom();
           }
         } catch {}
@@ -139,15 +266,32 @@ export function createAIAssistant(editor, { apiKey = '' } = {}) {
     }
   };
 
+  // Keep history compact: for assistant messages that contain <code> blocks,
+  // only retain the first and last two — the rest have their code stripped
+  // so the model still has conversational context without giant code payloads.
+  const trimHistory = (msgs) => {
+    const hasCode = (m) => m.role === 'assistant' && /<code>[\s\S]*?<\/code>/.test(m.content);
+    const codeIdxs = msgs.reduce((acc, m, i) => { if (hasCode(m)) acc.push(i); return acc; }, []);
+    if (codeIdxs.length <= 3) return msgs; // first + last two already within budget
+    // keep full content for: first code turn, and the last two code turns
+    const keep = new Set([codeIdxs[0], codeIdxs[codeIdxs.length - 2], codeIdxs[codeIdxs.length - 1]]);
+    return msgs.map((m, i) => {
+      if (!codeIdxs.includes(i) || keep.has(i)) return m;
+      // strip code from middle turns but preserve surrounding prose
+      return { ...m, content: m.content.replace(/<code>[\s\S]*?<\/code>/g, '[code omitted]') };
+    });
+  };
+
   const callAI = async (contextMessages) => {
     state.isProcessing = true;
     showLoading(true);
     try {
       const system = { role: 'system', content: getSystemPrompt() };
-      await fetchResponse([system, ...contextMessages.slice(-10)]);
+      await fetchResponse([system, ...trimHistory(contextMessages).slice(-10)]);
     } catch (err) {
       console.error('AI Assistant Error:', err);
-      addMessage('assistant', 'Sorry, I encountered an error. Please try again.');
+      const errMsg = err.message || err.toString();
+      addMessage('assistant', `Error: ${errMsg}`);
     } finally {
       state.isProcessing = false;
       showLoading(false);
@@ -247,7 +391,7 @@ export function createAIAssistant(editor, { apiKey = '' } = {}) {
   });
   document.addEventListener('strudel.log', (e) => {
     const msg = e.detail.message;
-    if (/^\[\w+\]/.test(msg) && /error|not found|invalid/.test(msg)) {
+    if (/^\[\w+\]/.test(msg) && /error|not found|invalid|unknown|warn|can't/i.test(msg)) {
       queueError(msg);
     }
   });
