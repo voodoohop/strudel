@@ -16,16 +16,33 @@
         <div id="editor"></div>
         <div id="output"></div>
         <div id="ai-panel" class="ai-panel">
+          <!-- Director bar (composer) -->
+          <div class="director-bar">
+            <textarea id="director-prompt" placeholder="Guiding prompt for the composer…&#10;e.g. &quot;Build a dark minimal techno track, evolving slowly&quot;" rows="2"></textarea>
+            <div class="director-controls">
+              <button id="director-loop-btn">▶ Loop</button>
+              <span id="director-status" class="director-status"></span>
+            </div>
+          </div>
+          <!-- Producer panel -->
           <div class="ai-header">
-            <h3>AI Assistant</h3>
-            <button id="ai-close">×</button>
+            <div class="ai-header-top">
+              <h3>Producer</h3>
+              <div class="ai-header-controls">
+                <select id="ai-model">
+                  <option value="kimi" selected>Kimi</option>
+                  <option value="claude-large">Claude</option>
+                  <option value="gemini">Gemini</option>
+                </select>
+                <button id="ai-close">×</button>
+              </div>
+            </div>
+            <div id="ai-user-bar" class="ai-user-bar">
+              <button id="ai-connect" class="ai-connect-btn">Connect with Pollinations</button>
+            </div>
           </div>
           <div id="ai-messages" class="ai-messages"></div>
-          <div class="ai-input-container">
-            <textarea id="ai-input" placeholder="Ask the AI assistant..." rows="2"></textarea>
-            <button id="ai-send">Send</button>
-          </div>
-          <div id="ai-loading" class="ai-loading hidden">AI is thinking...</div>
+          <div id="ai-loading" class="ai-loading hidden">Producer is thinking...</div>
         </div>
       </div>
       <canvas id="roll"></canvas>

@@ -66,7 +66,5 @@ const editor = new StrudelMirror({
 document.getElementById('play').addEventListener('click', () => editor.evaluate());
 document.getElementById('stop').addEventListener('click', () => editor.stop());
 
-// Initialize AI Assistant
-aiAssistant = createAIAssistant(editor, {
-  apiKey: 'plln_sk_Rv7uYjvQ8E7Fo6NrHMWtv8KhCNlCRQ2a',
-});
+// Initialize AI Assistant (API key handled via BYOP auth flow in ai-assistant.js)
+aiAssistant = createAIAssistant(editor);
