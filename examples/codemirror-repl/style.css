@@ -100,6 +100,28 @@ main {
   animation: pulse 2s infinite;
 }
 
+.delay-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #999;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+#director-delay {
+  width: 60px;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+#director-delay-value {
+  min-width: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .director-status {
   font-size: 11px;
   color: #999;

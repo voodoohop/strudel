@@ -21,6 +21,10 @@
             <textarea id="director-prompt" placeholder="Guiding prompt for the composer…&#10;e.g. &quot;Build a dark minimal techno track, evolving slowly&quot;" rows="2"></textarea>
             <div class="director-controls">
               <button id="director-loop-btn">▶ Loop</button>
+              <label class="delay-label">
+                <input id="director-delay" type="range" min="5" max="120" value="90" step="5">
+                <span id="director-delay-value">90s</span>
+              </label>
               <span id="director-status" class="director-status"></span>
             </div>
           </div>

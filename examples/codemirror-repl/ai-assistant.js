@@ -102,27 +102,29 @@ async function runComposer({ apiKey, model, guidingPrompt, producerHistory, curr
     .slice(-10)
     .map((m) => {
       const label = m.role === 'user' ? 'User' : 'Producer';
-      const text = m.content.replace(/<code>[\s\S]*?<\/code>/g, '[code]').replace(/<context>[\s\S]*?<\/context>/g, '');
-      return `${label}: ${text.trim().slice(0, 300)}`;
+      const text = m.content
+        .replace(/<code>[\s\S]*?<\/code>/g, '[code]')
+        .replace(/<context>[\s\S]*?<\/context>/g, '')
+        .replace(/\*\*Current code:\*\*/g, '');
+      return `${label}: ${text.trim().slice(0, 200)}`;
     })
     .join('\n');
 
-  const result = await streamCompletion({
-    apiKey,
-    model,
-    messages: [
-      { role: 'system', content: COMPOSER_SYSTEM },
-      {
-        role: 'user',
-        content: [
-          `## Guiding prompt\n${guidingPrompt}`,
-          summary ? `\n## Recent conversation\n${summary}` : '',
-          currentCode ? `\n## Current code in editor\n\`\`\`\n${currentCode}\n\`\`\`` : '',
-          '\nWrite the next instruction for the producer.',
-        ].join(''),
-      },
-    ],
-  });
+  const composerMessages = [
+    { role: 'system', content: COMPOSER_SYSTEM },
+    {
+      role: 'user',
+      content: [
+        `## Guiding prompt\n${guidingPrompt}`,
+        summary ? `\n## Recent conversation\n${summary}` : '',
+        currentCode ? `\n## Current code in editor\n\`\`\`\n${currentCode}\n\`\`\`` : '',
+        '\nWrite the next instruction for the producer.',
+      ].join(''),
+    },
+  ];
+  console.log('[Composer] input:', composerMessages);
+  const result = await streamCompletion({ apiKey, model, messages: composerMessages });
+  console.log('[Composer] output:', result);
   return result.trim();
 }
 
@@ -164,16 +166,23 @@ function extractCodeBlocks(content) {
   return blocks;
 }
 
+// Strip bulky content from history — keep only last 2 code blocks,
+// and remove <context> blocks (editor code) from all but the last message.
 function trimHistory(msgs) {
   const hasCode = (m) => m.role === 'assistant' && /<code>[\s\S]*?<\/code>/.test(m.content);
-  const idxs = msgs.reduce((a, m, i) => { if (hasCode(m)) a.push(i); return a; }, []);
-  if (idxs.length <= 3) return msgs;
-  const keep = new Set([idxs[0], idxs.at(-2), idxs.at(-1)]);
-  return msgs.map((m, i) =>
-    idxs.includes(i) && !keep.has(i)
-      ? { ...m, content: m.content.replace(/<code>[\s\S]*?<\/code>/g, '[code omitted]') }
-      : m,
-  );
+  const codeIdxs = msgs.reduce((a, m, i) => { if (hasCode(m)) a.push(i); return a; }, []);
+  const keepCode = new Set(codeIdxs.slice(-2)); // only last 2
+
+  return msgs.map((m, i) => {
+    let content = m.content;
+    if (m.role === 'assistant' && codeIdxs.includes(i) && !keepCode.has(i)) {
+      content = content.replace(/<code>[\s\S]*?<\/code>/g, '[code omitted]');
+    }
+    if (i < msgs.length - 1) {
+      content = content.replace(/<context>[\s\S]*?<\/context>/g, '[context omitted]');
+    }
+    return content !== m.content ? { ...m, content } : m;
+  });
 }
 
 // --- Main export ---
@@ -189,6 +198,8 @@ export function createAIAssistant(editor) {
     autoFixCount: 0,
     maxAutoFixes: 2,
     loopRunning: false,
+    composerCooldown: null,
+    countdownInterval: null,
   };
 
   // DOM refs
@@ -200,6 +211,13 @@ export function createAIAssistant(editor) {
   const directorPrompt = document.getElementById('director-prompt');
   const loopBtn = document.getElementById('director-loop-btn');
   const loopStatus = document.getElementById('director-status');
+  const delaySlider = document.getElementById('director-delay');
+  const delayValue = document.getElementById('director-delay-value');
+
+  // Keep slider label in sync
+  delaySlider?.addEventListener('input', () => {
+    if (delayValue) delayValue.textContent = `${delaySlider.value}s`;
+  });
 
   // --- user bar ---
 
@@ -263,6 +281,32 @@ export function createAIAssistant(editor) {
   const scrollToBottom = () => { messagesContainer.scrollTop = messagesContainer.scrollHeight; };
   const showLoading = (show) => loading.classList.toggle('hidden', !show);
 
+  // Throttle streaming DOM updates to ~3fps (every 330ms) to avoid layout thrash
+  const throttledRender = (() => {
+    let pending = null;
+    let rafId = null;
+    let lastTime = 0;
+    const MIN_INTERVAL = 330;
+    return (fn) => {
+      pending = fn;
+      if (rafId) return;
+      rafId = requestAnimationFrame((now) => {
+        rafId = null;
+        if (now - lastTime < MIN_INTERVAL) {
+          // too soon — schedule one more
+          rafId = requestAnimationFrame((now2) => {
+            rafId = null;
+            lastTime = now2;
+            if (pending) { pending(); pending = null; }
+          });
+          return;
+        }
+        lastTime = now;
+        if (pending) { pending(); pending = null; }
+      });
+    };
+  })();
+
   const addMessage = (role, content, { label } = {}) => {
     const div = document.createElement('div');
     div.className = `ai-message ${role}`;
@@ -297,6 +341,8 @@ export function createAIAssistant(editor) {
 
     try {
       const system = { role: 'system', content: getProducerSystemPrompt() };
+      const producerMessages = [system, ...trimHistory(messages).slice(-2)];
+      console.log('[Producer] input:', producerMessages);
       const el = document.createElement('div');
       el.className = 'ai-message assistant';
       messagesContainer.appendChild(el);
@@ -304,10 +350,11 @@ export function createAIAssistant(editor) {
       const fullText = await streamCompletion({
         apiKey,
         model: modelSelect.value,
-        messages: [system, ...trimHistory(messages).slice(-10)],
-        onDelta: (text) => { el.innerHTML = formatContent(text, { maxCodeLines: 20 }); scrollToBottom(); },
+        messages: producerMessages,
+        onDelta: (text) => throttledRender(() => { el.innerHTML = formatContent(text, { maxCodeLines: 20 }); scrollToBottom(); }),
       });
 
+      console.log('[Producer] output:', fullText);
       if (!fullText) return;
       messages.push({ role: 'assistant', content: fullText });
       el.innerHTML = formatContent(fullText);
@@ -331,14 +378,37 @@ export function createAIAssistant(editor) {
     } finally {
       state.isProcessing = false;
       showLoading(false);
-      maybeNextIteration();
+      scheduleNextIteration();
     }
   };
 
-  const maybeNextIteration = () => {
-    if (state.loopRunning && !state.isProcessing && state.pendingErrors.length === 0) {
-      setTimeout(runLoopIteration, 1000);
-    }
+  // Schedule next composer call after adjustable cooldown.
+  // Any new error or producer activity cancels the pending cooldown.
+  const cancelCooldown = () => {
+    if (state.composerCooldown) { clearTimeout(state.composerCooldown); state.composerCooldown = null; }
+    if (state.countdownInterval) { clearInterval(state.countdownInterval); state.countdownInterval = null; }
+  };
+
+  const getDelaySecs = () => parseInt(delaySlider?.value || '90', 10);
+
+  const scheduleNextIteration = () => {
+    cancelCooldown();
+    if (!state.loopRunning || state.isProcessing) return;
+    const delaySecs = getDelaySecs();
+    let remaining = delaySecs;
+    setStatus(`Next iteration in ${remaining}s`);
+    state.countdownInterval = setInterval(() => {
+      remaining--;
+      if (remaining > 0) setStatus(`Next iteration in ${remaining}s`);
+      else setStatus('');
+    }, 1000);
+    state.composerCooldown = setTimeout(() => {
+      state.composerCooldown = null;
+      cancelCooldown();
+      if (state.loopRunning && !state.isProcessing && state.pendingErrors.length === 0 && !state.errorTimer) {
+        runLoopIteration();
+      }
+    }, delaySecs * 1000);
   };
 
   // --- Composer loop ---
@@ -379,6 +449,7 @@ export function createAIAssistant(editor) {
 
   const stopLoop = () => {
     state.loopRunning = false;
+    cancelCooldown();
     loopBtn.textContent = '▶ Loop';
     loopBtn.classList.remove('active');
     setStatus('Stopped');
@@ -403,6 +474,7 @@ export function createAIAssistant(editor) {
   const queueError = (text) => {
     if (state.isProcessing || state.autoFixCount >= state.maxAutoFixes) return;
     if (state.pendingErrors.includes(text)) return;
+    cancelCooldown(); // don't let composer fire while errors are arriving
     state.pendingErrors.push(text);
     if (!state.errorTimer) state.errorTimer = setTimeout(flushErrors, 2000);
   };
@@ -424,6 +496,7 @@ export function createAIAssistant(editor) {
   loopBtn?.addEventListener('click', () => state.loopRunning ? stopLoop() : startLoop());
   document.addEventListener('strudel.log', (e) => {
     const msg = e.detail.message;
+    if (/error loading|failed to fetch|sample.*not found|loading.*json/i.test(msg)) return; // skip sample-loading errors
     if (/^\[\w+\]/.test(msg) && /error|not found|invalid|unknown|warn|can't/i.test(msg)) queueError(msg);
   });
 
@@ -444,14 +517,42 @@ ${strudelCheatsheet}
 
 ## Sound Availability
 
-Both Dirt-Samples and tidal-drum-machines are loaded. All of these work:
-- Bare drum names from Dirt-Samples: bd sd sn hh cp cr lt mt ht rm cb rs (plus 808bd 808sd 808oh etc.)
-- Drum machines via .bank(): s("bd sd hh oh").bank("RolandTR909")
+All samples below are pre-loaded and ready to use with s("name") or s("name:N") for variations.
+
+Drums (bare names): bd sd sn hh cp cr lt mt ht rm cb rs (plus 808bd 808sd 808oh etc.)
+Drum machines via .bank(): s("bd sd hh oh").bank("RolandTR909")
   Banks: RolandTR808 RolandTR909 RolandTR707 RolandTR505 RolandTR606 CasioRZ1 AkaiLinn etc.
-  Note: "oh" (open hihat) only works with .bank(), not as a bare name. Use "ho" for bare open hihat.
-- Synth oscillators: sawtooth square triangle sine
-- GM soundfonts (gm_ prefix): gm_piano gm_epiano1 gm_acoustic_bass gm_synth_bass_1 gm_electric_guitar_clean gm_electric_guitar_muted gm_synth_strings_1 gm_xylophone gm_accordion gm_voice_oohs gm_flute gm_trumpet gm_clavinet gm_percussive_organ gm_electric_bass_pick
-- Other samples: casio insect wind jazz metal east crow space numbers arpy pluck tabla sax stab
+  Note: "oh" only works with .bank(), use "ho" for bare open hihat.
+Synths: sawtooth square triangle sine
+GM soundfonts: gm_piano gm_epiano1 gm_acoustic_bass gm_synth_bass_1 gm_electric_guitar_clean gm_electric_guitar_muted gm_synth_strings_1 gm_xylophone gm_accordion gm_voice_oohs gm_flute gm_trumpet gm_clavinet gm_percussive_organ gm_electric_bass_pick
+Dirt-Samples: casio insect wind jazz metal east crow space numbers arpy pluck tabla sax stab
+
+### Extra sample packs (all pre-loaded)
+
+Dough-Samples — electronic production:
+  kick(32) snare(27) snare2(17) hat(36) clap(1) crash(6) cowbell(7) shaker(1) perc(27) perc2(39)
+  bass(51) bass2(30) bass3(30) synth(41) synth2(40) pad(16) stab(3) zap(5) fx(17)
+  drone(2) ambiance(1) impact(1) loop(9) vocal(14) voc(20) bell(1) tom(8)
+
+Crate — world percussion (prefix crate_):
+  crate_bd crate_sd crate_hh crate_oh crate_cp crate_cr crate_rd crate_rim
+  crate_djembe crate_conga crate_bongo crate_clave crate_block crate_bell
+  crate_cowbell crate_sh crate_tb crate_stick crate_perc
+
+Field recordings:
+  fr_birds(4) fr_ocean(1)
+
+Estuary — Latin/world instruments:
+  acordeon bajo cuerdas guira quinto tumba ukulele tarola teclado jamblock
+  flbass cbow cpluck sprvibe vgut coffee altavoz contratiempos efecto
+
+Capoeira: hits(49) loops(25) — berimbau and caxixi
+
+Amen breaks: amen1(20) amen2(40) amen3(20)
+
+Fretless bass: flbass(17) — finger, pick, palm mute, harmonics
+
+Mirus: haunted(7 notes: C2-C4) small-plate get-it-wet sillica-beads (impulse responses)
 
 NOT available: supersaw pulse pink white brown rhodes
 

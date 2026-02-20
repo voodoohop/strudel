@@ -24,7 +24,7 @@ const editor = new StrudelMirror({
   getTime: () => getAudioContext().currentTime,
   transpiler,
   root: document.getElementById('editor'),
-  initialCode: blippyRhodes,
+  initialCode: '',
   drawTime,
   onDraw: (haps, time) => drawPianoroll({ haps, time, ctx: drawContext, drawTime, fold: 0 }),
   onEvalError: (error) => {
@@ -49,15 +49,24 @@ const editor = new StrudelMirror({
       import('@strudel/tonal'),
       import('@strudel/webaudio'),
     );
+    const gh = (repo) => `https://raw.githubusercontent.com/${repo}/main/strudel.json`;
+    const soft = (p) => p.catch((e) => console.warn('Sample pack failed to load:', e.message));
     await Promise.all([
       loadModules,
       registerSynthSounds(),
       registerSoundfonts(),
-      // strudel.json has all Dirt-Samples (bd, sd, hh, cp, cr, lt, mt, ht, sn, etc.)
-      // Dirt-Samples.json from dough-samples only has 9 sounds (casio, jazz, etc.)
       samples('https://raw.githubusercontent.com/tidalcycles/Dirt-Samples/master/strudel.json'),
       samples(`${ds}/tidal-drum-machines.json`),
       samples(`${ds}/Dirt-Samples.json`),
+      // Extra sample packs — wrapped in soft() so one failure doesn't break the rest
+      soft(samples(gh('Bubobubobubobubo/Dough-Samples'))),
+      soft(samples(gh('eddyflux/crate'))),
+      soft(samples(gh('wyan/livecoding-samples'))),
+      soft(samples(gh('TristanCacqueray/mirus'))),
+      soft(samples(gh('felixroos/estuary-samples'))),
+      soft(samples(gh('salsicha/capoeira_strudel'))),
+      soft(samples(gh('Bubobubobubobubo/Dough-Amen'))),
+      soft(samples(gh('cleary/samples-flbass'))),
     ]);
     aliasBank(`${ds}/tidal-drum-machines-alias.json`);
   },
