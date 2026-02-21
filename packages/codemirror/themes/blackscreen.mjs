@@ -2,8 +2,7 @@ import { tags as t } from '@lezer/highlight';
 import { createTheme } from './theme-helper.mjs';
 export const settings = {
   background: 'black',
-  foreground: 'white',
-  muted: '#ffffff50',
+  foreground: 'white', // whats that?
   caret: 'white',
   selection: '#ffffff20',
   selectionMatch: '#036dd626',

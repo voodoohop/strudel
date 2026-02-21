@@ -1,43 +1,46 @@
-import { clamp } from './util.mjs';
-import { getSuperdoughAudioController, registerSound, soundMap } from './superdough.mjs';
-import { getAudioContext } from './audioContext.mjs';
+import { clamp, midiToFreq, noteToMidi } from './util.mjs';
+import { registerSound, getAudioContext, soundMap, getLfo } from './superdough.mjs';
 import {
   applyFM,
   gainNode,
   getADSRValues,
-  getFrequencyFromValue,
-  getLfo,
   getParamADSR,
   getPitchEnvelope,
   getVibratoOscillator,
-  getWorklet,
-  noises,
-  onceEnded,
-  releaseAudioNode,
   webAudioTimeout,
+  getWorklet,
 } from './helpers.mjs';
-import { logger } from './logger.mjs';
 import { getNoiseMix, getNoiseOscillator } from './noise.mjs';
-import { getNodeFromPool, releaseNodeToPool } from './nodePools.mjs';
 
-const waveforms = ['triangle', 'square', 'sawtooth', 'sine', 'user', 'one'];
+const getFrequencyFromValue = (value) => {
+  let { note, freq } = value;
+  note = note || 36;
+  if (typeof note === 'string') {
+    note = noteToMidi(note); // e.g. c3 => 48
+  }
+  // get frequency
+  if (!freq && typeof note === 'number') {
+    freq = midiToFreq(note); // + 48);
+  }
+
+  return Number(freq);
+};
+function destroyAudioWorkletNode(node) {
+  if (node == null) {
+    return;
+  }
+  node.disconnect();
+  node.parameters.get('end')?.setValueAtTime(0, 0);
+}
+
+const waveforms = ['triangle', 'square', 'sawtooth', 'sine'];
 const waveformAliases = [
   ['tri', 'triangle'],
   ['sqr', 'square'],
   ['saw', 'sawtooth'],
   ['sin', 'sine'],
 ];
-
-function makeSaturationCurve(amount, n_samples) {
-  const k = typeof amount === 'number' ? amount : 50;
-  const curve = new Float32Array(n_samples);
-
-  for (let i = 0; i < n_samples; i++) {
-    const x = (i * 2) / n_samples - 1;
-    curve[i] = Math.tanh(x * k);
-  }
-  return curve;
-}
+const noises = ['pink', 'white', 'brown', 'crackle'];
 
 export function registerSynthSounds() {
   [...waveforms].forEach((s) => {
@@ -50,20 +53,22 @@ export function registerSynthSounds() {
           [0.001, 0.05, 0.6, 0.01],
         );
 
+        let sound = getOscillator(s, t, value);
+        let { node: o, stop, triggerRelease } = sound;
+
         // turn down
         const g = gainNode(0.3);
 
-        const sound = getOscillator(s, t, value, () => {
-          releaseAudioNode(g);
-          onended();
-        });
-
-        const { node: o, nodes, stop, triggerRelease } = sound;
-
         const { duration } = value;
 
+        o.onended = () => {
+          o.disconnect();
+          g.disconnect();
+          onended();
+        };
+
         const envGain = gainNode(1);
-        const node = o.connect(g).connect(envGain);
+        let node = o.connect(g).connect(envGain);
         const holdEnd = t + duration;
         getParamADSR(node.gain, attack, decay, sustain, release, 0, 1, t, holdEnd, 'linear');
         const envEnd = holdEnd + release + 0.01;
@@ -71,7 +76,6 @@ export function registerSynthSounds() {
         stop(envEnd);
         return {
           node,
-          nodes,
           stop: (endTime) => {
             stop(endTime);
           },
@@ -80,76 +84,6 @@ export function registerSynthSounds() {
       { type: 'synth', prebake: true },
     );
   });
-
-  registerSound(
-    'sbd',
-    (t, value, onended) => {
-      const { duration, decay = 0.5, pdecay = 0.5, penv = 36, clip } = value;
-      const ctx = getAudioContext();
-      const attackhold = 0.02;
-      const noiselvl = 1.2;
-      const noisedecay = 0.025;
-      const mixGain = 1;
-
-      const o = ctx.createOscillator();
-      o.type = 'triangle';
-      o.frequency.value = getFrequencyFromValue(value, 29);
-      o.detune.setValueAtTime(penv * 100, 0);
-      o.detune.setValueAtTime(penv * 100, t);
-      o.detune.exponentialRampToValueAtTime(0.001, t + pdecay);
-      const g = gainNode(1);
-      g.gain.setValueAtTime(1, t + attackhold);
-      g.gain.exponentialRampToValueAtTime(0.001, t + attackhold + decay);
-      o.start(t);
-
-      const noise = getNoiseOscillator('brown', t, 2);
-      const noiseGain = gainNode(1);
-      noiseGain.gain.setValueAtTime(noiselvl, t);
-      noiseGain.gain.exponentialRampToValueAtTime(0.001, t + noisedecay);
-
-      const sat = new WaveShaperNode(ctx);
-      // tri to sine diode shaper emulation
-      sat.curve = makeSaturationCurve(2, ctx.sampleRate);
-
-      const mix = gainNode(mixGain);
-
-      onceEnded(o, () => {
-        releaseAudioNode(o);
-        releaseAudioNode(g);
-        releaseAudioNode(sat);
-        releaseAudioNode(noise.node);
-        releaseAudioNode(noiseGain);
-        releaseAudioNode(mix);
-        onended();
-      });
-
-      const node = o.connect(sat).connect(g).connect(mix);
-      noise.node.connect(noiseGain).connect(mix);
-
-      const holdEnd = t + decay;
-      let end = holdEnd + 0.01;
-      if (clip != null) {
-        end = Math.min(t + clip * duration, end);
-      }
-
-      // prevent clicking
-      mix.gain.setValueAtTime(mixGain, end - 0.01);
-      mix.gain.linearRampToValueAtTime(0, end);
-
-      o.stop(end);
-      noise.stop(end);
-
-      return {
-        node,
-        nodes: { source: [o] },
-        stop: (endTime) => {
-          o.stop(endTime);
-        },
-      };
-    },
-    { type: 'synth', prebake: true },
-  );
-
   registerSound(
     'supersaw',
     (begin, value, onended) => {
@@ -168,26 +102,29 @@ export function registerSynthSounds() {
       const end = holdend + release + 0.01;
       const voices = clamp(unison, 1, 100);
       let panspread = voices > 1 ? clamp(spread, 0, 1) : 0;
-      const params = {
-        frequency,
-        begin,
-        end,
-        freqspread: detune,
-        voices,
-        panspread,
-      };
-      const factory = () => new AudioWorkletNode(ac, 'supersaw-oscillator', { outputChannelCount: [2] });
-      const o = getNodeFromPool('supersaw', factory);
-      Object.entries(params).forEach(([key, value]) => {
-        const param = o.parameters.get(key);
-        const target = value !== undefined ? value : param.defaultValue;
-        param.value = target;
-      });
-      o.port.postMessage({ type: 'initialize' });
+      let o = getWorklet(
+        ac,
+        'supersaw-oscillator',
+        {
+          frequency,
+          begin,
+          end,
+          freqspread: detune,
+          voices,
+          panspread,
+        },
+        {
+          outputChannelCount: [2],
+        },
+      );
+
       const gainAdjustment = 1 / Math.sqrt(voices);
       getPitchEnvelope(o.parameters.get('detune'), value, begin, holdend);
-      const vibratoHandle = getVibratoOscillator(o.parameters.get('detune'), value, begin);
-      const fmHandle = applyFM(o.parameters.get('frequency'), value, begin);
+      const vibratoOscillator = getVibratoOscillator(o.parameters.get('detune'), value, begin);
+      // const fm = applyFM(o.parameters.get('frequency'), value, begin);
+      // https://codeberg.org/uzu/strudel/issues/1428
+      // if you think about re-enabling this, please test with fm > 1 first
+      // it's like 10x gain, so it's really dangerous
       let envGain = gainNode(1);
       envGain = o.connect(envGain);
 
@@ -196,10 +133,11 @@ export function registerSynthSounds() {
       let timeoutNode = webAudioTimeout(
         ac,
         () => {
-          releaseNodeToPool(o);
+          destroyAudioWorkletNode(o);
+          envGain.disconnect();
           onended();
-          fmHandle?.stop();
-          vibratoHandle?.stop();
+          // fm?.stop();
+          vibratoOscillator?.stop();
         },
         begin,
         end,
@@ -207,7 +145,6 @@ export function registerSynthSounds() {
 
       return {
         node: envGain,
-        nodes: { source: [o], ...fmHandle?.nodes, ...vibratoHandle?.nodes },
         stop: (time) => {
           timeoutNode.stop(time);
         },
@@ -274,7 +211,8 @@ export function registerSynthSounds() {
       let timeoutNode = webAudioTimeout(
         ac,
         () => {
-          releaseAudioNode(o);
+          destroyAudioWorkletNode(o);
+          envGain.disconnect();
           onended();
         },
         begin,
@@ -283,7 +221,6 @@ export function registerSynthSounds() {
 
       return {
         node: envGain,
-        source: o,
         stop: (time) => {
           timeoutNode.stop(time);
         },
@@ -334,25 +271,26 @@ export function registerSynthSounds() {
       );
 
       getPitchEnvelope(o.parameters.get('detune'), value, begin, holdend);
-      const vibratoHandle = getVibratoOscillator(o.parameters.get('detune'), value, begin);
-      const fmHandle = applyFM(o.parameters.get('frequency'), value, begin);
+      const vibratoOscillator = getVibratoOscillator(o.parameters.get('detune'), value, begin);
+      const fm = applyFM(o.parameters.get('frequency'), value, begin);
       let envGain = gainNode(1);
       envGain = o.connect(envGain);
 
       getParamADSR(envGain.gain, attack, decay, sustain, release, 0, 1, begin, holdend, 'linear');
-      let pw_lfo;
+      let lfo;
       if (pwsweep != 0) {
-        pw_lfo = getLfo(ac, { frequency: pwrate, depth: pwsweep, begin, end });
-        pw_lfo.connect(o.parameters.get('pulsewidth'));
+        lfo = getLfo(ac, begin, end, { frequency: pwrate, depth: pwsweep });
+        lfo.connect(o.parameters.get('pulsewidth'));
       }
       let timeoutNode = webAudioTimeout(
         ac,
         () => {
-          releaseAudioNode(o);
-          releaseAudioNode(pw_lfo);
+          destroyAudioWorkletNode(o);
+          destroyAudioWorkletNode(lfo);
+          envGain.disconnect();
           onended();
-          fmHandle?.stop();
-          vibratoHandle?.stop();
+          fm?.stop();
+          vibratoOscillator?.stop();
         },
         begin,
         end,
@@ -360,48 +298,12 @@ export function registerSynthSounds() {
 
       return {
         node: envGain,
-        nodes: { source: [o], pw_lfo: [pw_lfo], ...fmHandle?.nodes, ...vibratoHandle?.nodes },
         stop: (time) => {
           timeoutNode.stop(time);
         },
       };
     },
     { prebake: true, type: 'synth' },
-  );
-
-  registerSound(
-    'bus',
-    (begin, value, onended) => {
-      const ac = getAudioContext();
-      const [attack, decay, sustain, release] = getADSRValues(
-        [value.attack, value.decay, value.sustain, value.release],
-        'linear',
-        [0.001, 0.05, 1, 0.01],
-      );
-      const holdend = begin + value.duration;
-      const end = holdend + release + 0.01;
-      const bus = getSuperdoughAudioController().getBus(value.n ?? 0);
-      const envGain = bus.connect(gainNode(0));
-      getParamADSR(envGain.gain, attack, decay, sustain, release, 0, 1, begin, holdend, 'linear');
-      const timeoutNode = webAudioTimeout(
-        ac,
-        () => {
-          bus.disconnect(envGain);
-          onended();
-        },
-        begin,
-        end,
-      );
-
-      return {
-        node: envGain,
-        nodes: { source: [bus] },
-        stop: (time) => {
-          timeoutNode.stop(time);
-        },
-      };
-    },
-    { prebake: true, type: 'input' },
   );
 
   [...noises].forEach((s) => {
@@ -426,11 +328,11 @@ export function registerSynthSounds() {
 
         const { duration } = value;
 
-        onceEnded(o, () => {
-          releaseAudioNode(o);
-          releaseAudioNode(g);
+        o.onended = () => {
+          o.disconnect();
+          g.disconnect();
           onended();
-        });
+        };
 
         const envGain = gainNode(1);
         let node = o.connect(g).connect(envGain);
@@ -441,7 +343,6 @@ export function registerSynthSounds() {
         stop(envEnd);
         return {
           node,
-          nodes: { source: [o] },
           stop: (endTime) => {
             stop(endTime);
           },
@@ -453,13 +354,9 @@ export function registerSynthSounds() {
   waveformAliases.forEach(([alias, actual]) => soundMap.set({ ...soundMap.get(), [alias]: soundMap.get()[actual] }));
 }
 
-const PI2 = 2 * Math.PI;
-export function waveformN(partials, phases, type) {
-  const isList = typeof partials === 'object';
-  partials = isList ? partials : new Float32Array(partials).fill(1);
-  const len = partials.length;
-  const real = new Float32Array(len + 1);
-  const imag = new Float32Array(len + 1);
+export function waveformN(partials, type) {
+  const real = new Float32Array(partials + 1);
+  const imag = new Float32Array(partials + 1);
   const ac = getAudioContext();
   const osc = ac.createOscillator();
 
@@ -467,29 +364,20 @@ export function waveformN(partials, phases, type) {
     sawtooth: (n) => [0, -1 / n],
     square: (n) => [0, n % 2 === 0 ? 0 : 1 / n],
     triangle: (n) => [n % 2 === 0 ? 0 : 1 / (n * n), 0],
-    user: (_n) => [0, 1],
   };
 
   if (!terms[type]) {
     throw new Error(`unknown wave type ${type}`);
   }
 
-  for (let n = 0; n < len; n++) {
-    const mag = partials[n];
-    const [r, i] = terms[type](n + 1); // we skip n === 0 as this is dc offset
-    const phase = phases?.[n] ?? 0;
-    // Scale by `partials`
-    let R = r * mag;
-    let I = i * mag;
-    // Apply rotation by the phase
-    if (phase !== 0) {
-      const c = Math.cos(PI2 * phase);
-      const s = Math.sin(PI2 * phase);
-      R = c * R - s * I;
-      I = s * R + c * I;
-    }
-    real[n + 1] = R;
-    imag[n + 1] = I;
+  real[0] = 0; // dc offset
+  imag[0] = 0;
+  let n = 1;
+  while (n <= partials) {
+    const [r, i] = terms[type](n);
+    real[n] = r;
+    imag[n] = i;
+    n++;
   }
 
   const wave = ac.createPeriodicWave(real, imag);
@@ -498,63 +386,38 @@ export function waveformN(partials, phases, type) {
 }
 
 // expects one of waveforms as s
-export function getOscillator(s, t, value, onended) {
-  const { duration, noise = 0 } = value;
-  const partials = value.partials ?? value.n;
+export function getOscillator(s, t, value) {
+  let { n: partials, duration, noise = 0 } = value;
   let o;
-  if (s === 'user' && !partials) {
-    logger(
-      `[superdough] Synth 'user' was selected, but partials not specified. Defaulting to triangle. Use pat.partials to setup custom waveform`,
-    );
-    s = 'triangle';
-  }
-  s = s === 'user' && !partials ? 'triangle' : s;
-  if (s === 'one') {
-    // Constant 1 oscillator (used for modulation)
-    o = new ConstantSourceNode(getAudioContext(), { offset: 1 });
-    o.start(t);
-    return {
-      node: o,
-      nodes: { source: o },
-      stop: (time) => o?.stop(time),
-    };
-  } else if (!partials || partials?.length === 0 || s === 'sine') {
-    // If no partials are given, use stock waveforms
+  // If no partials are given, use stock waveforms
+  if (!partials || s === 'sine') {
     o = getAudioContext().createOscillator();
     o.type = s || 'triangle';
   }
   // generate custom waveform if partials are given
   else {
-    o = waveformN(partials, value.phases, s);
+    o = waveformN(partials, s);
   }
   // set frequency
   o.frequency.value = getFrequencyFromValue(value);
+  o.start(t);
 
-  const vibratoHandle = getVibratoOscillator(o.detune, value, t);
+  let vibratoOscillator = getVibratoOscillator(o.detune, value, t);
 
   // pitch envelope
   getPitchEnvelope(o.detune, value, t, t + duration);
-  const fmHandle = applyFM(o.frequency, value, t);
+  const fmModulator = applyFM(o.frequency, value, t);
 
   let noiseMix;
   if (noise) {
     noiseMix = getNoiseMix(o, noise, t);
   }
 
-  onceEnded(o, () => {
-    noiseMix?.teardown();
-    releaseAudioNode(o);
-    releaseAudioNode(noiseMix?.node);
-    onended();
-  });
-  o.start(t);
-
   return {
     node: noiseMix?.node || o,
-    nodes: { source: [o], ...vibratoHandle?.nodes, ...fmHandle?.nodes },
     stop: (time) => {
-      fmHandle.stop(time);
-      vibratoHandle?.stop(time);
+      fmModulator.stop(time);
+      vibratoOscillator?.stop(time);
       noiseMix?.stop(time);
       o.stop(time);
     },

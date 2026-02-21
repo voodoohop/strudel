@@ -1,9 +1,7 @@
 //import { ZZFX } from 'zzfx';
 import { midiToFreq, noteToMidi } from './util.mjs';
-import { registerSound } from './superdough.mjs';
-import { getAudioContext } from './audioContext.mjs';
+import { registerSound, getAudioContext } from './superdough.mjs';
 import { buildSamples } from './zzfx_fork.mjs';
-import { onceEnded, releaseAudioNode } from './helpers.mjs';
 
 export const getZZFX = (value, t) => {
   let {
@@ -84,13 +82,12 @@ export function registerZZFXSounds() {
       wave,
       (t, value, onended) => {
         const { node: o } = getZZFX({ s: wave, ...value }, t);
-        onceEnded(o, () => {
-          releaseAudioNode(o);
+        o.onended = () => {
+          o.disconnect();
           onended();
-        });
+        };
         return {
           node: o,
-          nodes: { source: [o] },
           stop: () => {},
         };
       },

@@ -1,7 +1,8 @@
-import { Code } from '@src/repl/components/Code';
 import Loader from '@src/repl/components/Loader';
-import { BottomPanel, MainPanel, RightPanel } from '@src/repl/components/panel/Panel';
+import { HorizontalPanel, VerticalPanel } from '@src/repl/components/panel/Panel';
+import { Code } from '@src/repl/components/Code';
 import UserFacingErrorMessage from '@src/repl/components/UserFacingErrorMessage';
+import { Header } from './Header';
 import { useSettings } from '@src/settings.mjs';
 
 // type Props = {
@@ -13,22 +14,17 @@ export default function ReplEditor(Props) {
   const { containerRef, editorRef, error, init, pending } = context;
   const settings = useSettings();
   const { panelPosition, isZen } = settings;
-  const isEmbedded = typeof window !== 'undefined' && window.location !== window.parent.location;
 
   return (
     <div className="h-full flex flex-col relative" {...editorProps}>
       <Loader active={pending} />
-      <div className="flex flex-col grow overflow-hidden">
-        {/* <MainPanel context={context} isEmbedded={isEmbedded} className="hidden sm:block" /> */}
-        <MainPanel context={context} isEmbedded={isEmbedded} />
-        <div className="flex overflow-hidden h-full">
-          <Code containerRef={containerRef} editorRef={editorRef} init={init} />
-          {!isZen && panelPosition === 'right' && <RightPanel context={context} />}
-        </div>
+      <Header context={context} />
+      <div className="grow flex relative overflow-hidden">
+        <Code containerRef={containerRef} editorRef={editorRef} init={init} />
+        {!isZen && panelPosition === 'right' && <VerticalPanel context={context} />}
       </div>
       <UserFacingErrorMessage error={error} />
-      {!isZen && panelPosition === 'bottom' && <BottomPanel context={context} />}
-      {/* <MainPanel context={context} isEmbedded={isEmbedded} className="block sm:hidden" /> */}
+      {!isZen && panelPosition === 'bottom' && <HorizontalPanel context={context} />}
     </div>
   );
 }
