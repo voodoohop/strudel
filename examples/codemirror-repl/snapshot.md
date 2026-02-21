@@ -1,0 +1,89 @@
+- main [ref=e2]:
+  - navigation [ref=e3]:
+    - button "eval" [ref=e4] [cursor=pointer]
+    - button "stop" [ref=e5] [cursor=pointer]
+    - button "✨AI Assistant" [ref=e6] [cursor=pointer]
+  - generic [ref=e7]:
+    - generic [ref=e10]:
+      - generic [ref=e12]:
+        - generic [ref=e13]: "1"
+        - generic [ref=e14]: "2"
+        - generic [ref=e15]: "3"
+        - generic [ref=e16]: "4"
+        - generic [ref=e17]: "5"
+      - textbox [ref=e49]:
+        - generic [ref=e50]: "// Simple 4/4 drum pattern: kick on every beat, snare on 2 & 4, steady closed hats, occasional open hat"
+        - generic [ref=e51]:
+          - text: "$: s("
+          - generic [ref=e106]: "\"bd*4\""
+          - text: ).gain(1)
+        - generic [ref=e52]:
+          - text: "$: s("
+          - generic [ref=e107]: "\"~ sd ~ sd\""
+          - text: ).gain(.9)
+        - generic [ref=e53]:
+          - text: "$: s("
+          - generic [ref=e108]: "\"hh*8\""
+          - text: ).gain(.35)
+        - generic [ref=e54]: "$: s(\"oh(1,8)\").gain(.4)"
+    - generic [ref=e87]:
+      - generic [ref=e88]:
+        - heading "AI Assistant" [level=3] [ref=e89]
+        - button "×" [ref=e90] [cursor=pointer]
+      - generic [ref=e91]:
+        - generic [ref=e92]:
+          - text: Welcome! I can help you write Strudel patterns, debug errors, and explore musical ideas.
+          - text: "Try asking me to:"
+          - text: "- Create a drum pattern or melody"
+          - text: "- Add effects to your code"
+          - text: "- Explain how something works"
+          - text: "- Fix an error"
+          - text: Your current editor code is shared as context automatically. Code I suggest will have Apply and Apply & Run buttons.
+        - generic [ref=e97]: make a simple drum pattern using the default samples
+        - generic [ref=e100]:
+          - code [ref=e102]:
+            - text: "// Simple 4/4 drum pattern: kick on every beat, snare on 2 & 4, steady closed hats, occasional open hat"
+            - text: "$: s(\"bd*4\").gain(1)"
+            - text: "$: s(\"~ sd ~ sd\").gain(.9)"
+            - text: "$: s(\"hh*8\").gain(.35)"
+            - text: "$: s(\"oh(1,8)\").gain(.4)"
+          - generic [ref=e109]: Applied (Cmd+Z to undo)
+        - generic [ref=e110]: "Error after applying AI code: [getTrigger] error: sound bd not found! Is it loaded?"
+        - generic [ref=e111]: "Error after applying AI code: [getTrigger] error: sound bd not found! Is it loaded?"
+        - generic [ref=e112]:
+          - text: "I encountered an error while running the code:"
+          - text: "**Error:** [getTrigger] error: sound bd not found! Is it loaded?"
+          - text: "**Current code:**"
+          - generic [ref=e113]:
+            - text: "// Simple 4/4 drum pattern: kick on every beat, snare on 2 & 4, steady closed hats, occasional open hat"
+            - text: "$: s(\"bd*4\").gain(1)"
+            - text: "$: s(\"~ sd ~ sd\").gain(.9)"
+            - text: "$: s(\"hh*8\").gain(.35)"
+            - text: "$: s(\"oh(1,8)\").gain(.4)"
+          - text: Can you help me understand and fix this error?
+        - code [ref=e118]:
+          - text: "// Fix: ensure the drum samples are loaded by selecting a drum bank (e.g. RolandTR909)"
+          - text: "$: s(\"bd*4\").bank(\"RolandTR909\").gain(1)"
+          - text: "$: s(\"~ sd ~ sd\").bank(\"RolandTR909\").gain(.9)"
+          - text: "$: s(\"hh*8\").bank(\"RolandTR909\").gain(.35)"
+          - text: "$: s(\"oh(1,8)\").bank(\"RolandTR909\").gain(.4)"
+        - generic [ref=e119]:
+          - text: "I encountered an error while running the code:"
+          - text: "**Error:** [getTrigger] error: sound bd not found! Is it loaded?"
+          - text: "**Current code:**"
+          - generic [ref=e120]:
+            - text: "// Simple 4/4 drum pattern: kick on every beat, snare on 2 & 4, steady closed hats, occasional open hat"
+            - text: "$: s(\"bd*4\").gain(1)"
+            - text: "$: s(\"~ sd ~ sd\").gain(.9)"
+            - text: "$: s(\"hh*8\").gain(.35)"
+            - text: "$: s(\"oh(1,8)\").gain(.4)"
+          - text: Can you help me understand and fix this error?
+        - code [ref=e124]:
+          - text: // Select a drum bank so built-in names like "bd" are available
+          - text: "$: s(\"bd*4\").bank(\"RolandTR909\").gain(1) // kick every beat"
+          - text: "$: s(\"~ sd ~ sd\").bank(\"RolandTR909\").gain(.9) // snare on 2 & 4"
+          - text: "$: s(\"hh*8\").bank(\"RolandTR909\").gain(.35) // closed hats"
+          - text: "$: s(\"oh(1,8)\").bank(\"RolandTR909\").gain(.4) // occasional open hat"
+      - generic [ref=e93]:
+        - textbox "Ask the AI assistant..." [ref=e94]
+        - button "Send" [ref=e95] [cursor=pointer]

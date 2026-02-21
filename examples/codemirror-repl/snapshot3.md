@@ -1,0 +1,99 @@
+- main [ref=e2]:
+  - navigation [ref=e3]:
+    - button "eval" [ref=e4] [cursor=pointer]
+    - button "stop" [ref=e5] [cursor=pointer]
+    - button "✨AI Assistant" [ref=e6] [cursor=pointer]
+  - generic [ref=e7]:
+    - generic [ref=e10]:
+      - generic [ref=e12]:
+        - generic [ref=e13]: "1"
+        - generic [ref=e14]: "2"
+        - generic [ref=e15]: "3"
+        - generic [ref=e16]: "4"
+        - generic [ref=e17]: "5"
+        - generic [ref=e18]: "6"
+        - generic [ref=e19]: "7"
+        - generic [ref=e20]: "8"
+        - generic [ref=e21]: "9"
+        - generic [ref=e22]: "10"
+        - generic [ref=e23]: "11"
+        - generic [ref=e24]: "12"
+        - generic [ref=e25]: "13"
+        - generic [ref=e26]: "14"
+        - generic [ref=e27]: "15"
+        - generic [ref=e28]: "16"
+        - generic [ref=e29]: "17"
+        - generic [ref=e30]: "18"
+        - generic [ref=e31]: "19"
+        - generic [ref=e32]: "20"
+        - generic [ref=e33]: "21"
+        - generic [ref=e34]: "22"
+        - generic [ref=e35]: "23"
+        - generic [ref=e36]: "24"
+        - generic [ref=e37]: "25"
+        - generic [ref=e38]: "26"
+        - generic [ref=e39]: "27"
+        - generic [ref=e40]: "28"
+        - generic [ref=e41]: "29"
+        - generic [ref=e42]: "30"
+        - generic [ref=e43]: "31"
+        - generic [ref=e44]: "32"
+        - generic [ref=e45]: "33"
+        - generic [ref=e46]: "34"
+        - generic [ref=e47]: "35"
+        - generic [ref=e48]: "36"
+      - textbox [ref=e49]:
+        - generic [ref=e52]: // "Blippy Rhodes"
+        - generic [ref=e53]: // @license CC BY-NC-SA 4.0 https://creativecommons.org/licenses/by-nc-sa/4.0/
+        - generic [ref=e54]: // @by Felix Roos
+        - generic [ref=e56]: "samples({"
+        - generic [ref=e57]: "bd: 'samples/tidal/bd/BT0A0D0.wav',"
+        - generic [ref=e58]: "sn: 'samples/tidal/sn/ST0T0S3.wav',"
+        - generic [ref=e59]: "hh: 'samples/tidal/hh/000_hh3closedhh.wav',"
+        - generic [ref=e60]: "rhodes: {"
+        - generic [ref=e61]: "E1: 'samples/rhodes/MK2Md2000.mp3',"
+        - generic [ref=e62]: "E2: 'samples/rhodes/MK2Md2012.mp3',"
+        - generic [ref=e63]: "E3: 'samples/rhodes/MK2Md2024.mp3',"
+        - generic [ref=e64]: "E4: 'samples/rhodes/MK2Md2036.mp3',"
+        - generic [ref=e65]: "E5: 'samples/rhodes/MK2Md2048.mp3',"
+        - generic [ref=e66]: "E6: 'samples/rhodes/MK2Md2060.mp3',"
+        - generic [ref=e67]: "E7: 'samples/rhodes/MK2Md2072.mp3'"
+        - generic [ref=e68]: "}"
+        - generic [ref=e69]: "}, 'https://loophole-letters.vercel.app/')"
+        - generic [ref=e71]: stack(
+        - generic [ref=e72]: s("<bd sn> <hh hh*2 hh*3>").color('#00B8D4'),
+        - generic [ref=e73]: "\"<g4 c5 a4 [ab4 <eb5 f5>]>\""
+        - generic [ref=e74]: .scale("<C:major C:mixolydian F:lydian [F:minor <Db:major Db:mixolydian>]>")
+        - generic [ref=e75]: .struct("x*8")
+        - generic [ref=e76]: .scaleTranspose("0 [-5,-2] -7 [-9,-2]")
+        - generic [ref=e77]: .slow(2)
+        - generic [ref=e78]: .note()
+        - generic [ref=e79]: .clip(.3)
+        - generic [ref=e80]: .s('rhodes')
+        - generic [ref=e81]: .room(.5)
+        - generic [ref=e82]: .delay(.3)
+        - generic [ref=e83]: .delayfeedback(.4)
+        - generic [ref=e84]: .delaytime(1/12).gain(.5).color('#7ED321'),
+        - generic [ref=e85]: "\"<c2 c3 f2 [[F2 C2] db2]>/2\""
+    - generic [ref=e87]:
+      - generic [ref=e88]:
+        - heading "AI Assistant" [level=3] [ref=e89]
+        - button "×" [ref=e90] [cursor=pointer]
+      - generic [ref=e91]:
+        - generic [ref=e92]:
+          - text: Welcome! I can help you write Strudel patterns, debug errors, and explore musical ideas.
+          - text: "Try asking me to:"
+          - text: "- Create a drum pattern or melody"
+          - text: "- Add effects to your code"
+          - text: "- Explain how something works"
+          - text: "- Fix an error"
+          - text: Your current editor code is shared as context automatically. Code I suggest will have Apply and Apply & Run buttons.
+        - generic [ref=e97]: make a simple drum pattern
+        - code [ref=e101]:
+          - text: stack(
+          - text: // Simple 4/4 drum pattern using the TR-909 kit
+          - text: s("bd*4, [~ sd]*2, [~ hh]*4, oh ~ oh ~").bank("RolandTR909").gain(.95)
+          - text: )
+      - generic [ref=e93]:
+        - textbox "Ask the AI assistant..." [active] [ref=e94]
+        - button "Send" [ref=e95] [cursor=pointer]
