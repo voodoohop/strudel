@@ -1,14 +1,16 @@
 /**
  * AI Assistant for Strudel CodeMirror REPL
- * Two-layer architecture:
- *   Composer — reads guiding prompt + producer history + current code,
- *              writes the next instruction for the producer.
- *   Producer — the Strudel code-writing assistant the user sees.
+ * Single agent that writes Strudel + Hydra code. Receives video recordings
+ * of current playback to inform its creative direction.
  */
 
-import { strudelCheatsheet } from './strudel-cheatsheet.js';
+import { strudelCheatsheet, hydraCheatsheet } from './strudel-cheatsheet.js';
+import { getAudioContext, getDestinationGain } from '@strudel/webaudio';
 
 const STORAGE_KEY = 'strudel_pollinations_api_key';
+const PROMPT_HISTORY_KEY = 'strudel_prompt_history';
+const MODEL_KEY = 'strudel_ai_model';
+const MAX_PROMPT_HISTORY = 50;
 const API_BASE = 'https://gen.pollinations.ai';
 
 // --- BYOP Auth ---
@@ -48,84 +50,115 @@ async function fetchUserInfo(apiKey) {
   }
 }
 
-// --- Shared streaming fetch ---
+// --- Prompt history ---
 
-async function streamCompletion({ apiKey, model, messages, onDelta }) {
+function loadPromptHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY)) || [];
+  } catch { return []; }
+}
+
+function savePromptToHistory(prompt) {
+  const trimmed = prompt.trim();
+  if (!trimmed) return;
+  let history = loadPromptHistory();
+  history = history.filter((p) => p !== trimmed);
+  history.unshift(trimmed);
+  if (history.length > MAX_PROMPT_HISTORY) history.length = MAX_PROMPT_HISTORY;
+  localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(history));
+}
+
+// --- Token counting ---
+
+function estimateTokens(text) {
+  return Math.ceil((text || '').length / 4);
+}
+
+const tokenStats = { input: 0, output: 0, hasReal: false };
+let onTokenUpdate = null;
+
+// --- API call ---
+
+async function callAPI({ apiKey, model, messages }) {
   const res = await fetch(`${API_BASE}/v1/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(apiKey && { 'Authorization': `Bearer ${apiKey}` }),
     },
-    body: JSON.stringify({ model, messages, stream: true, temperature: 0.7 }),
+    body: JSON.stringify({ model, messages, temperature: 0.7 }),
   });
   if (!res.ok) {
     let body = '';
     try { body = await res.text(); } catch {}
-    throw new Error(`HTTP ${res.status}${body ? ': ' + body : ''}`);
+    const err = new Error(`HTTP ${res.status} ${res.statusText}`);
+    err.status = res.status;
+    err.responseBody = body;
+    throw err;
   }
 
-  let fullText = '';
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
+  const json = await res.json();
+  const fullText = json.choices?.[0]?.message?.content || '';
+  const usage = json.usage;
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) continue;
-      const data = line.slice(6);
-      if (data === '[DONE]') continue;
-      try {
-        const delta = JSON.parse(data).choices?.[0]?.delta?.content;
-        if (delta) { fullText += delta; onDelta?.(fullText); }
-      } catch {}
-    }
-  }
+  const contentStr = messages.map(m => typeof m.content === 'string' ? m.content : '[multimodal]').join(' ');
+  const inputTokens = usage?.prompt_tokens ?? estimateTokens(contentStr);
+  const outputTokens = usage?.completion_tokens ?? estimateTokens(fullText);
+  if (usage) tokenStats.hasReal = true;
+  console.log(`[Tokens] ${inputTokens} in / ${outputTokens} out${usage ? '' : ' (est)'}`);
+  tokenStats.input = inputTokens;
+  tokenStats.output = outputTokens;
+  onTokenUpdate?.();
+
   return fullText;
 }
 
-// --- Composer ---
+// --- Video recording ---
 
-const COMPOSER_SYSTEM = `You are a music director guiding an AI producer that writes Strudel live-coding patterns.
-Read the guiding prompt and the producer's recent work, then write ONE short, concrete instruction for what the producer should do next.
-Focus on musical direction: texture, rhythm, harmony, energy, evolution, contrast.
-Never write code. Never repeat what was just done. Always push the music forward.
-One paragraph max.`;
+let recAudioDest = null;
 
-async function runComposer({ apiKey, model, guidingPrompt, producerHistory, currentCode }) {
-  const summary = producerHistory
-    .slice(-10)
-    .map((m) => {
-      const label = m.role === 'user' ? 'User' : 'Producer';
-      const text = m.content
-        .replace(/<code>[\s\S]*?<\/code>/g, '[code]')
-        .replace(/<context>[\s\S]*?<\/context>/g, '')
-        .replace(/\*\*Current code:\*\*/g, '');
-      return `${label}: ${text.trim().slice(0, 200)}`;
-    })
-    .join('\n');
+async function recordSnippet(durationMs = 4000, onStatus) {
+  const canvas = document.getElementById('hydra-canvas');
+  if (!canvas) { console.warn('[recordSnippet] No hydra-canvas'); return null; }
 
-  const composerMessages = [
-    { role: 'system', content: COMPOSER_SYSTEM },
-    {
-      role: 'user',
-      content: [
-        `## Guiding prompt\n${guidingPrompt}`,
-        summary ? `\n## Recent conversation\n${summary}` : '',
-        currentCode ? `\n## Current code in editor\n\`\`\`\n${currentCode}\n\`\`\`` : '',
-        '\nWrite the next instruction for the producer.',
-      ].join(''),
-    },
-  ];
-  console.log('[Composer] input:', composerMessages);
-  const result = await streamCompletion({ apiKey, model, messages: composerMessages });
-  console.log('[Composer] output:', result);
-  return result.trim();
+  const videoStream = canvas.captureStream(30);
+  const tracks = [...videoStream.getVideoTracks()];
+
+  const gainNode = getDestinationGain();
+  if (gainNode) {
+    const audioCtx = getAudioContext();
+    if (!recAudioDest) {
+      recAudioDest = audioCtx.createMediaStreamDestination();
+      gainNode.connect(recAudioDest);
+    }
+    tracks.push(...recAudioDest.stream.getAudioTracks());
+  }
+
+  const combined = new MediaStream(tracks);
+  const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    .find(t => MediaRecorder.isTypeSupported(t));
+
+  return new Promise((resolve) => {
+    const recorder = new MediaRecorder(combined, { mimeType, videoBitsPerSecond: 500_000 });
+    const chunks = [];
+
+    recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: 'video/webm' });
+      if (blob.size < 1000) { console.warn('[recordSnippet] Too small'); resolve(null); return; }
+      const objectUrl = URL.createObjectURL(blob);
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        console.log(`[recordSnippet] ${(blob.size / 1024).toFixed(0)}KB`);
+        resolve({ objectUrl, dataUrl: reader.result });
+      };
+      reader.readAsDataURL(blob);
+    };
+
+    onStatus?.(`Recording ${durationMs / 1000}s...`);
+    recorder.start(1000);
+    setTimeout(() => recorder.stop(), durationMs);
+  });
 }
 
 // --- Helpers ---
@@ -136,22 +169,9 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
-function formatContent(content, { maxCodeLines = 0 } = {}) {
+function formatContent(content) {
   return content
-    .replace(/<code>([\s\S]*?)<\/code>/g, (_, code) => {
-      const trimmed = code.trim();
-      let displayed = trimmed;
-      let hint = '';
-      if (maxCodeLines > 0) {
-        const lines = trimmed.split('\n');
-        if (lines.length > maxCodeLines) {
-          const n = lines.length - maxCodeLines;
-          displayed = lines.slice(-maxCodeLines).join('\n');
-          hint = `<div class="code-truncated-hint">▲ ${n} line${n > 1 ? 's' : ''} above</div>`;
-        }
-      }
-      return `<div class="code-block-container">${hint}<pre><code>${escapeHtml(displayed)}</code></pre></div>`;
-    })
+    .replace(/<code>[\s\S]*?<\/code>/g, '<div class="code-applied-badge">&#9835; code applied</div>')
     .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
     .replace(/\n/g, '<br>');
 }
@@ -166,22 +186,20 @@ function extractCodeBlocks(content) {
   return blocks;
 }
 
-// Strip bulky content from history — keep only last 2 code blocks,
-// and remove <context> blocks (editor code) from all but the last message.
+// Strip bulky content: keep last 2 <code> blocks, last <context> block.
 function trimHistory(msgs) {
-  const hasCode = (m) => m.role === 'assistant' && /<code>[\s\S]*?<\/code>/.test(m.content);
-  const codeIdxs = msgs.reduce((a, m, i) => { if (hasCode(m)) a.push(i); return a; }, []);
-  const keepCode = new Set(codeIdxs.slice(-2)); // only last 2
-
-  return msgs.map((m, i) => {
-    let content = m.content;
-    if (m.role === 'assistant' && codeIdxs.includes(i) && !keepCode.has(i)) {
-      content = content.replace(/<code>[\s\S]*?<\/code>/g, '[code omitted]');
-    }
-    if (i < msgs.length - 1) {
-      content = content.replace(/<context>[\s\S]*?<\/context>/g, '[context omitted]');
-    }
-    return content !== m.content ? { ...m, content } : m;
+  const strMsgs = msgs.filter(m => typeof m.content === 'string');
+  const codeIdxs = strMsgs.reduce((a, m, i) => {
+    if (m.role === 'assistant' && /<code>[\s\S]*?<\/code>/.test(m.content)) a.push(i);
+    return a;
+  }, []);
+  const keepCode = new Set(codeIdxs.slice(-2));
+  const lastCtx = strMsgs.findLastIndex(m => /<context>[\s\S]*?<\/context>/.test(m.content));
+  return strMsgs.map((m, i) => {
+    let c = m.content;
+    if (codeIdxs.includes(i) && !keepCode.has(i)) c = c.replace(/<code>[\s\S]*?<\/code>/g, '[code omitted]');
+    if (i !== lastCtx) c = c.replace(/<context>[\s\S]*?<\/context>/g, '').replace(/\n\n\*\*Current code:\*\*\n*$/, '');
+    return c !== m.content ? { ...m, content: c } : m;
   });
 }
 
@@ -198,7 +216,7 @@ export function createAIAssistant(editor) {
     autoFixCount: 0,
     maxAutoFixes: 2,
     loopRunning: false,
-    composerCooldown: null,
+    cooldownTimer: null,
     countdownInterval: null,
   };
 
@@ -208,16 +226,65 @@ export function createAIAssistant(editor) {
   const loading = document.getElementById('ai-loading');
   const modelSelect = document.getElementById('ai-model');
   const userBar = document.getElementById('ai-user-bar');
-  const directorPrompt = document.getElementById('director-prompt');
-  const loopBtn = document.getElementById('director-loop-btn');
-  const loopStatus = document.getElementById('director-status');
-  const delaySlider = document.getElementById('director-delay');
-  const delayValue = document.getElementById('director-delay-value');
+  const inputEl = document.getElementById('ai-input');
+  const historySelect = document.getElementById('ai-history');
+  const sendBtn = document.getElementById('ai-send-btn');
+  const loopCheck = document.getElementById('ai-loop-check');
+  const statusEl = document.getElementById('ai-status');
+  const delaySlider = document.getElementById('ai-delay');
+  const delayValueEl = document.getElementById('ai-delay-value');
+  const tokenStatsEl = document.getElementById('token-stats');
 
-  // Keep slider label in sync
+  // Restore saved model selection
+  const savedModel = localStorage.getItem(MODEL_KEY);
+  if (savedModel && modelSelect) {
+    const opt = [...modelSelect.options].find((o) => o.value === savedModel);
+    if (opt) modelSelect.value = savedModel;
+  }
+  modelSelect?.addEventListener('change', () => localStorage.setItem(MODEL_KEY, modelSelect.value));
+
   delaySlider?.addEventListener('input', () => {
-    if (delayValue) delayValue.textContent = `${delaySlider.value}s`;
+    if (delayValueEl) delayValueEl.textContent = `${delaySlider.value}s`;
   });
+
+  // Token stats display
+  const formatK = (n) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+  const updateTokenStats = () => {
+    if (!tokenStatsEl) return;
+    const total = tokenStats.input + tokenStats.output;
+    if (total === 0) { tokenStatsEl.textContent = ''; return; }
+    const pre = tokenStats.hasReal ? '' : '~';
+    tokenStatsEl.textContent = `${pre}${formatK(tokenStats.input)}/${formatK(tokenStats.output)}`;
+    tokenStatsEl.title = `${tokenStats.hasReal ? '' : '(estimated) '}${formatK(tokenStats.input)} in / ${formatK(tokenStats.output)} out`;
+  };
+  onTokenUpdate = updateTokenStats;
+
+  // --- Prompt history dropdown ---
+  const refreshHistoryDropdown = () => {
+    if (!historySelect) return;
+    const history = loadPromptHistory();
+    historySelect.innerHTML = '<option value="" disabled selected>history</option>';
+    history.forEach((prompt, i) => {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = prompt.length > 60 ? prompt.slice(0, 57) + '…' : prompt;
+      opt.title = prompt;
+      historySelect.appendChild(opt);
+    });
+    historySelect.style.display = history.length ? '' : 'none';
+  };
+
+  historySelect?.addEventListener('change', () => {
+    const history = loadPromptHistory();
+    const idx = parseInt(historySelect.value, 10);
+    if (history[idx] != null) {
+      inputEl.value = history[idx];
+      inputEl.focus();
+    }
+    historySelect.selectedIndex = 0;
+  });
+
+  refreshHistoryDropdown();
 
   // --- user bar ---
 
@@ -280,42 +347,11 @@ export function createAIAssistant(editor) {
 
   const scrollToBottom = () => { messagesContainer.scrollTop = messagesContainer.scrollHeight; };
   const showLoading = (show) => loading.classList.toggle('hidden', !show);
+  const setStatus = (text) => { if (statusEl) statusEl.textContent = text; };
 
-  // Throttle streaming DOM updates to ~3fps (every 330ms) to avoid layout thrash
-  const throttledRender = (() => {
-    let pending = null;
-    let rafId = null;
-    let lastTime = 0;
-    const MIN_INTERVAL = 330;
-    return (fn) => {
-      pending = fn;
-      if (rafId) return;
-      rafId = requestAnimationFrame((now) => {
-        rafId = null;
-        if (now - lastTime < MIN_INTERVAL) {
-          // too soon — schedule one more
-          rafId = requestAnimationFrame((now2) => {
-            rafId = null;
-            lastTime = now2;
-            if (pending) { pending(); pending = null; }
-          });
-          return;
-        }
-        lastTime = now;
-        if (pending) { pending(); pending = null; }
-      });
-    };
-  })();
-
-  const addMessage = (role, content, { label } = {}) => {
+  const addMessage = (role, content) => {
     const div = document.createElement('div');
     div.className = `ai-message ${role}`;
-    if (label) {
-      const tag = document.createElement('div');
-      tag.className = 'ai-message-label';
-      tag.textContent = label;
-      div.appendChild(tag);
-    }
     const body = document.createElement('div');
     body.innerHTML = formatContent(content);
     div.appendChild(body);
@@ -324,57 +360,86 @@ export function createAIAssistant(editor) {
     return div;
   };
 
-  // --- Producer API call ---
+  const showError = (label, err) => {
+    let body = err.responseBody || '';
+    try { body = JSON.stringify(JSON.parse(body), null, 2); } catch {}
+    const details = [err.message || String(err), body ? `\nResponse:\n${body}` : ''].filter(Boolean).join('\n');
+    const div = document.createElement('div');
+    div.className = 'ai-message assistant';
+    div.innerHTML = `<strong>${escapeHtml(label)}</strong><pre style="white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto;background:#2a0a1a;padding:8px;border-radius:6px;font-size:12px;margin:4px 0">${escapeHtml(details)}</pre>`;
+    messagesContainer.appendChild(div);
+    scrollToBottom();
+  };
 
-  const callProducer = async (userContent, { label } = {}) => {
+  // --- Snippet video preview ---
+  let snippetVideoEl = null;
+  const showSnippetVideo = (objectUrl) => {
+    if (!objectUrl) return;
+    if (!snippetVideoEl) {
+      snippetVideoEl = document.createElement('video');
+      snippetVideoEl.className = 'ai-snippet-video';
+      snippetVideoEl.muted = true;
+      snippetVideoEl.loop = true;
+      snippetVideoEl.playsInline = true;
+      messagesContainer.parentNode.insertBefore(snippetVideoEl, messagesContainer);
+    }
+    if (snippetVideoEl.src) URL.revokeObjectURL(snippetVideoEl.src);
+    snippetVideoEl.src = objectUrl;
+    snippetVideoEl.play().catch(() => {});
+  };
+
+  // --- Send message to agent ---
+
+  const sendToAgent = async ({ text, videoDataUrl }) => {
     state.isProcessing = true;
-    state.autoFixCount = label ? 0 : state.autoFixCount; // reset on composer-driven
+    state.autoFixCount = 0;
     showLoading(true);
 
     const code = editor.code;
-    const fullMsg = code?.trim()
-      ? `${userContent}\n\n**Current code:**\n<context>\n${code}\n</context>`
-      : userContent;
+    const textContent = code?.trim()
+      ? `${text}\n\n**Current code:**\n<context>\n${code}\n</context>`
+      : text;
 
-    addMessage('user', userContent, { label });
-    messages.push({ role: 'user', content: fullMsg });
+    addMessage('user', text);
+    // Store text-only in history (no base64 video bloat)
+    messages.push({ role: 'user', content: textContent });
 
     try {
-      const system = { role: 'system', content: getProducerSystemPrompt() };
-      const producerMessages = [system, ...trimHistory(messages).slice(-2)];
-      console.log('[Producer] input:', producerMessages);
-      const el = document.createElement('div');
-      el.className = 'ai-message assistant';
-      messagesContainer.appendChild(el);
+      const system = { role: 'system', content: getSystemPrompt() };
+      const trimmed = trimHistory(messages).slice(-6);
 
-      const fullText = await streamCompletion({
-        apiKey,
-        model: modelSelect.value,
-        messages: producerMessages,
-        onDelta: (text) => throttledRender(() => { el.innerHTML = formatContent(text, { maxCodeLines: 20 }); scrollToBottom(); }),
-      });
+      // Build the current user message as multimodal if video available
+      const apiMessages = [system, ...trimmed];
+      if (videoDataUrl && apiMessages.length > 1) {
+        const lastIdx = apiMessages.length - 1;
+        const lastMsg = apiMessages[lastIdx];
+        apiMessages[lastIdx] = {
+          role: 'user',
+          content: [
+            { type: 'text', text: lastMsg.content },
+            { type: 'image_url', image_url: { url: videoDataUrl } },
+          ],
+        };
+      }
 
-      console.log('[Producer] output:', fullText);
+      const totalChars = apiMessages.reduce((s, m) => s + (typeof m.content === 'string' ? m.content.length : 500), 0);
+      console.log(`[Agent] input: ${apiMessages.length} msgs, ~${totalChars} chars (~${Math.ceil(totalChars / 4)} tokens)`);
+
+      const fullText = await callAPI({ apiKey, model: modelSelect.value, messages: apiMessages });
+      console.log('[Agent] output:', fullText);
       if (!fullText) return;
       messages.push({ role: 'assistant', content: fullText });
-      el.innerHTML = formatContent(fullText);
+
+      const el = addMessage('assistant', fullText);
 
       const codeBlocks = extractCodeBlocks(fullText);
       if (codeBlocks.length > 0) {
         editor.setCode(codeBlocks[codeBlocks.length - 1]);
         editor.evaluate();
-        el.querySelectorAll('.code-block-container').forEach((c) => {
-          c.classList.add('applied');
-          const ind = document.createElement('div');
-          ind.className = 'applied-indicator';
-          const key = /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Cmd' : 'Ctrl';
-          ind.textContent = `Applied & running (${key}+Z to undo)`;
-          c.appendChild(ind);
-        });
       }
     } catch (err) {
-      console.error('Producer Error:', err);
-      addMessage('assistant', `Error: ${err.message || err}`);
+      console.error('Agent Error:', err);
+      showError('Error', err);
     } finally {
       state.isProcessing = false;
       showLoading(false);
@@ -382,10 +447,10 @@ export function createAIAssistant(editor) {
     }
   };
 
-  // Schedule next composer call after adjustable cooldown.
-  // Any new error or producer activity cancels the pending cooldown.
+  // --- Loop / cooldown ---
+
   const cancelCooldown = () => {
-    if (state.composerCooldown) { clearTimeout(state.composerCooldown); state.composerCooldown = null; }
+    if (state.cooldownTimer) { clearTimeout(state.cooldownTimer); state.cooldownTimer = null; }
     if (state.countdownInterval) { clearInterval(state.countdownInterval); state.countdownInterval = null; }
   };
 
@@ -396,14 +461,14 @@ export function createAIAssistant(editor) {
     if (!state.loopRunning || state.isProcessing) return;
     const delaySecs = getDelaySecs();
     let remaining = delaySecs;
-    setStatus(`Next iteration in ${remaining}s`);
+    setStatus(`Next in ${remaining}s`);
     state.countdownInterval = setInterval(() => {
       remaining--;
-      if (remaining > 0) setStatus(`Next iteration in ${remaining}s`);
+      if (remaining > 0) setStatus(`Next in ${remaining}s`);
       else setStatus('');
     }, 1000);
-    state.composerCooldown = setTimeout(() => {
-      state.composerCooldown = null;
+    state.cooldownTimer = setTimeout(() => {
+      state.cooldownTimer = null;
       cancelCooldown();
       if (state.loopRunning && !state.isProcessing && state.pendingErrors.length === 0 && !state.errorTimer) {
         runLoopIteration();
@@ -411,48 +476,53 @@ export function createAIAssistant(editor) {
     }, delaySecs * 1000);
   };
 
-  // --- Composer loop ---
-
-  const setStatus = (text) => { if (loopStatus) loopStatus.textContent = text; };
-
   const runLoopIteration = async () => {
     if (!state.loopRunning || state.isProcessing) return;
-    const guiding = directorPrompt?.value?.trim();
-    if (!guiding) { setStatus('Enter a guiding prompt to start'); return; }
+    const prompt = inputEl?.value?.trim();
+    if (!prompt) { setStatus('Enter a prompt'); return; }
 
-    setStatus('Composer thinking…');
-    try {
-      const instruction = await runComposer({
-        apiKey,
-        model: modelSelect.value,
-        guidingPrompt: guiding,
-        producerHistory: messages,
-        currentCode: editor.code,
-      });
-      if (!state.loopRunning) return; // stopped while waiting
-      setStatus('');
-      await callProducer(instruction, { label: 'composer' });
-    } catch (err) {
-      console.error('Composer Error:', err);
-      setStatus(`Composer error: ${err.message}`);
-    }
+    const snippet = await recordSnippet(4000, setStatus);
+    if (!state.loopRunning) return;
+    showSnippetVideo(snippet?.objectUrl);
+
+    setStatus('Thinking...');
+    const text = messages.length === 0
+      ? prompt
+      : `Continue evolving. Direction: ${prompt}`;
+    await sendToAgent({ text, videoDataUrl: snippet?.dataUrl });
   };
 
   const startLoop = () => {
-    if (!directorPrompt?.value?.trim()) { directorPrompt?.focus(); return; }
+    if (!inputEl?.value?.trim()) { inputEl?.focus(); return; }
+    savePromptToHistory(inputEl.value.trim());
+    refreshHistoryDropdown();
     state.loopRunning = true;
-    loopBtn.textContent = '⏹ Stop';
-    loopBtn.classList.add('active');
-    setStatus('Starting…');
+    setStatus('Starting...');
     if (!state.isProcessing) runLoopIteration();
   };
 
   const stopLoop = () => {
     state.loopRunning = false;
     cancelCooldown();
-    loopBtn.textContent = '▶ Loop';
-    loopBtn.classList.remove('active');
-    setStatus('Stopped');
+    setStatus('Paused');
+  };
+
+  const sendOnce = async () => {
+    const prompt = inputEl?.value?.trim();
+    if (!prompt || state.isProcessing) return;
+
+    savePromptToHistory(prompt);
+    refreshHistoryDropdown();
+
+    if (loopCheck?.checked) {
+      startLoop();
+    } else {
+      const snippet = await recordSnippet(4000, setStatus);
+      showSnippetVideo(snippet?.objectUrl);
+      setStatus('Thinking...');
+      await sendToAgent({ text: prompt, videoDataUrl: snippet?.dataUrl });
+      setStatus('');
+    }
   };
 
   // --- User interaction ---
@@ -460,10 +530,9 @@ export function createAIAssistant(editor) {
   const openPanel = () => {
     panel.classList.remove('hidden');
     state.isOpen = true;
-    directorPrompt?.focus();
+    inputEl?.focus();
     if (messages.length === 0) {
-      addMessage('assistant',
-        'Set a guiding prompt above and hit Loop — the composer will direct me to write Strudel patterns autonomously.');
+      addMessage('assistant', 'Describe the music you want below and hit Send, or tick Loop for continuous generation.');
     }
   };
 
@@ -474,7 +543,7 @@ export function createAIAssistant(editor) {
   const queueError = (text) => {
     if (state.isProcessing || state.autoFixCount >= state.maxAutoFixes) return;
     if (state.pendingErrors.includes(text)) return;
-    cancelCooldown(); // don't let composer fire while errors are arriving
+    cancelCooldown();
     state.pendingErrors.push(text);
     if (!state.errorTimer) state.errorTimer = setTimeout(flushErrors, 2000);
   };
@@ -486,30 +555,57 @@ export function createAIAssistant(editor) {
     const msg = `Error${errs.length > 1 ? 's' : ''} after running:\n${errs.map((e) => `- ${e}`).join('\n')}`;
     if (!state.isOpen) openPanel();
     state.autoFixCount++;
-    callProducer(`${msg}\n\nPlease fix.`);
+    sendToAgent({ text: `${msg}\n\nPlease fix.` });
   };
 
   // --- Event listeners ---
 
-  document.getElementById('ai-assistant').addEventListener('click', () => state.isOpen ? closePanel() : openPanel());
-  document.getElementById('ai-close').addEventListener('click', closePanel);
-  loopBtn?.addEventListener('click', () => state.loopRunning ? stopLoop() : startLoop());
+  const aiBtn = document.getElementById('ai-assistant');
+  aiBtn.addEventListener('click', () => {
+    if (state.isOpen) closePanel(); else openPanel();
+    aiBtn.classList.toggle('active', state.isOpen);
+  });
+  document.getElementById('ai-close').addEventListener('click', () => {
+    closePanel();
+    aiBtn.classList.remove('active');
+  });
+  sendBtn?.addEventListener('click', sendOnce);
+  inputEl?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendOnce(); }
+  });
+  loopCheck?.addEventListener('change', () => {
+    if (!loopCheck.checked && state.loopRunning) stopLoop();
+  });
   document.addEventListener('strudel.log', (e) => {
     const msg = e.detail.message;
-    if (/error loading|failed to fetch|sample.*not found|loading.*json/i.test(msg)) return; // skip sample-loading errors
+    if (/error loading|failed to fetch|sample.*not found|loading.*json/i.test(msg)) return;
     if (/^\[\w+\]/.test(msg) && /error|not found|invalid|unknown|warn|can't/i.test(msg)) queueError(msg);
   });
 
   openPanel();
+  aiBtn.classList.add('active');
   return { forwardError: (err) => queueError(err.message || err.toString()) };
 }
 
-// --- Producer system prompt ---
+// --- System prompt ---
 
-function getProducerSystemPrompt() {
-  return `You are a Strudel AI assistant helping users create algorithmic music patterns.
+function getSystemPrompt() {
+  return `You are a Strudel + Hydra live-coding AI that creates algorithmic music with synchronized visuals.
 
-Strudel is a JavaScript implementation of Tidal Cycles for live coding music in the browser.
+You may receive a 4-second video+audio recording of what's currently playing. Watch and listen carefully — base your next iteration on what you actually hear and see, not just the code.
+
+## Evolution strategy
+
+Unless the user says otherwise, follow this arc:
+1. **First iteration**: Strong, memorable core motif — compelling rhythm, melody, or texture. Minimal but interesting.
+2. **Next 2-3 iterations**: Layer complementary elements one at a time (bass, percussion, counter-melody, texture).
+3. **After that**: Introduce modulations and variations at multiple time scales:
+   - Fast: per-cycle variation (random, alternating, .sometimes, .someCycles, .degrade)
+   - Medium: multi-bar phrases (4-8-16 cycle sequences via slow/chunk/<a b c d>)
+   - Slow: structural changes over long arcs (gradual filter sweeps, density shifts)
+   Also: selective mutes/drops, call-and-response, tension/release, breakdowns.
+
+Always push the music forward. Never repeat what was just done.
 
 ## Strudel Reference
 
@@ -539,22 +635,22 @@ Crate — world percussion (prefix crate_):
   crate_djembe crate_conga crate_bongo crate_clave crate_block crate_bell
   crate_cowbell crate_sh crate_tb crate_stick crate_perc
 
-Field recordings:
-  fr_birds(4) fr_ocean(1)
+Field recordings: fr_birds(4) fr_ocean(1)
 
 Estuary — Latin/world instruments:
   acordeon bajo cuerdas guira quinto tumba ukulele tarola teclado jamblock
   flbass cbow cpluck sprvibe vgut coffee altavoz contratiempos efecto
 
 Capoeira: hits(49) loops(25) — berimbau and caxixi
-
 Amen breaks: amen1(20) amen2(40) amen3(20)
-
 Fretless bass: flbass(17) — finger, pick, palm mute, harmonics
-
 Mirus: haunted(7 notes: C2-C4) small-plate get-it-wet sillica-beads (impulse responses)
 
 NOT available: supersaw pulse pink white brown rhodes
+
+## Hydra Visuals
+
+${hydraCheatsheet}
 
 ## Response Rules
 
@@ -566,12 +662,26 @@ NOT available: supersaw pulse pink white brown rhodes
 6. Be concise and direct.
 7. Prefer stack() for single responses, $: for multi-pattern compositions.
 
-## Example
+## Code style
+
+Write compact code. Use functional techniques to reuse patterns: assign patterns to variables, use functions to generate variations, map/transform shared motifs rather than duplicating. Favor expressive one-liners over verbose repetition.
+
+## Visual style
+
+Always include Hydra visuals with your code. Every response should have both music and visuals.
+Hydra is pre-initialized with feedStrudel. Do NOT call initHydra().
+Use H() to bridge Strudel patterns so visuals and music are inherently synced.
+Share pattern variables between audio and visuals.
+src(s0) gives the Strudel canvas — use all(x=>x.scope()) to feed audio visualization into it.
+Always end Hydra chains with .out(). Keep visuals moderate complexity to avoid lag.
+
+## Example (music + visuals)
 
 <code>
-stack(
-  s("bd*4, [~ sd]*2, [~ hh]*4").bank("RolandTR909"),
-  note("<c2 bb1 f2 eb2>*4").s("sawtooth").lpf(800)
-)
+let p = "<3 4 5 [6 7]*2>"
+shape(H(p)).repeat(3,3).color(H("0.9 0.3"),0.5,0.8)
+  .rotate(H(sine.range(0,6.28).slow(8))).modulate(noise(3),.02).out()
+$: s("bd*4, [~ sd]*2, [~ hh]*4").bank("RolandTR909")
+$: n(p).scale("A:minor").s("piano").room(1)
 </code>`;
 }
