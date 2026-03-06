@@ -426,6 +426,27 @@ nav button.recording {
   background: #9dc2ff;
 }
 
+#ai-critic-btn {
+  padding: 5px 14px;
+  background: var(--panel-surface);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  color: var(--accent);
+  font-family: 'Quicksand', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#ai-critic-btn:hover {
+  background: var(--panel-border);
+}
+
+#ai-critic-btn.recording {
+  border-color: #f44;
+  color: #f88;
+}
+
 .loop-label {
   display: flex;
   align-items: center;

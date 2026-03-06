@@ -25,10 +25,8 @@ function initAuth() {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
   }
-  return localStorage.getItem(STORAGE_KEY) || null;
+  return localStorage.getItem(STORAGE_KEY);
 }
-
-function isUserKey(key) { return !!key; }
 
 function redirectToAuth() {
   const redirectUrl = encodeURIComponent(window.location.href.split('#')[0]);
@@ -177,13 +175,8 @@ function formatContent(content) {
 }
 
 function extractCodeBlocks(content) {
-  const blocks = [];
-  const re = /<code>([\s\S]*?)<\/code>/g;
-  let m;
-  while ((m = re.exec(content)) !== null) {
-    blocks.push(m[1].trim().replace(/^#[^\n]*\n/, '').trim());
-  }
-  return blocks;
+  return [...content.matchAll(/<code>([\s\S]*?)<\/code>/g)]
+    .map(m => m[1].trim().replace(/^#[^\n]*\n/, '').trim());
 }
 
 // Strip bulky content: keep last 2 <code> blocks, last <context> block.
@@ -235,11 +228,9 @@ export function createAIAssistant(editor) {
   const delayValueEl = document.getElementById('ai-delay-value');
   const tokenStatsEl = document.getElementById('token-stats');
 
-  // Restore saved model selection
   const savedModel = localStorage.getItem(MODEL_KEY);
-  if (savedModel && modelSelect) {
-    const opt = [...modelSelect.options].find((o) => o.value === savedModel);
-    if (opt) modelSelect.value = savedModel;
+  if (savedModel && modelSelect && [...modelSelect.options].some((o) => o.value === savedModel)) {
+    modelSelect.value = savedModel;
   }
   modelSelect?.addEventListener('change', () => localStorage.setItem(MODEL_KEY, modelSelect.value));
 
@@ -291,9 +282,16 @@ export function createAIAssistant(editor) {
   let cachedProfile = null;
   let balanceInterval = null;
 
+  const disconnectUser = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    apiKey = null;
+    stopBalanceRefresh();
+    updateUserBar(null, null);
+  };
+
   const updateUserBar = (profile, balance) => {
     if (!userBar) return;
-    if (isUserKey(apiKey) && (profile || balance)) {
+    if (apiKey) {
       const name = profile?.name || profile?.githubUsername || profile?.email || 'Connected';
       const bal = balance?.balance != null ? `${Number(balance.balance).toFixed(1)} pollen` : '';
       userBar.innerHTML = `
@@ -301,23 +299,8 @@ export function createAIAssistant(editor) {
           <span class="ai-user-name">${name}</span>
           ${bal ? `<span class="ai-user-balance">${bal}</span>` : ''}
         </div>
-        <button id="ai-disconnect" class="ai-disconnect-btn" title="Disconnect">×</button>`;
-      userBar.querySelector('#ai-disconnect')?.addEventListener('click', () => {
-        localStorage.removeItem(STORAGE_KEY);
-        apiKey = null;
-        stopBalanceRefresh();
-        updateUserBar(null, null);
-      });
-    } else if (isUserKey(apiKey)) {
-      userBar.innerHTML = `
-        <div class="ai-user-info"><span class="ai-user-name">Connected</span></div>
-        <button id="ai-disconnect" class="ai-disconnect-btn" title="Disconnect">×</button>`;
-      userBar.querySelector('#ai-disconnect')?.addEventListener('click', () => {
-        localStorage.removeItem(STORAGE_KEY);
-        apiKey = null;
-        stopBalanceRefresh();
-        updateUserBar(null, null);
-      });
+        <button id="ai-disconnect" class="ai-disconnect-btn" title="Disconnect">&times;</button>`;
+      userBar.querySelector('#ai-disconnect')?.addEventListener('click', disconnectUser);
     } else {
       userBar.innerHTML = `<button id="ai-connect" class="ai-connect-btn">Connect with Pollinations</button>`;
       userBar.querySelector('#ai-connect')?.addEventListener('click', redirectToAuth);
@@ -325,7 +308,7 @@ export function createAIAssistant(editor) {
   };
 
   const refreshUserInfo = async () => {
-    if (!isUserKey(apiKey)) return;
+    if (!apiKey) return;
     const { profile, balance } = await fetchUserInfo(apiKey);
     if (profile) cachedProfile = profile;
     updateUserBar(cachedProfile, balance);
@@ -340,7 +323,7 @@ export function createAIAssistant(editor) {
     if (balanceInterval) { clearInterval(balanceInterval); balanceInterval = null; }
   };
 
-  if (isUserKey(apiKey)) { refreshUserInfo(); startBalanceRefresh(); }
+  if (apiKey) { refreshUserInfo(); startBalanceRefresh(); }
   else { updateUserBar(null, null); }
 
   // --- UI helpers ---
@@ -357,13 +340,12 @@ export function createAIAssistant(editor) {
     div.appendChild(body);
     messagesContainer.appendChild(div);
     scrollToBottom();
-    return div;
   };
 
   const showError = (label, err) => {
     let body = err.responseBody || '';
     try { body = JSON.stringify(JSON.parse(body), null, 2); } catch {}
-    const details = [err.message || String(err), body ? `\nResponse:\n${body}` : ''].filter(Boolean).join('\n');
+    const details = (err.message || String(err)) + (body ? `\nResponse:\n${body}` : '');
     const div = document.createElement('div');
     div.className = 'ai-message assistant';
     div.innerHTML = `<strong>${escapeHtml(label)}</strong><pre style="white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto;background:#2a0a1a;padding:8px;border-radius:6px;font-size:12px;margin:4px 0">${escapeHtml(details)}</pre>`;
@@ -401,40 +383,47 @@ export function createAIAssistant(editor) {
       : text;
 
     addMessage('user', text);
-    // Store text-only in history (no base64 video bloat)
     messages.push({ role: 'user', content: textContent });
 
     try {
       const system = { role: 'system', content: getSystemPrompt() };
       const trimmed = trimHistory(messages).slice(-6);
 
-      // Build the current user message as multimodal if video available
+      // Attach video only for Gemini (other models don't support it)
+      const model = modelSelect.value;
       const apiMessages = [system, ...trimmed];
-      if (videoDataUrl && apiMessages.length > 1) {
-        const lastIdx = apiMessages.length - 1;
-        const lastMsg = apiMessages[lastIdx];
-        apiMessages[lastIdx] = {
+      if (videoDataUrl && model === 'gemini' && apiMessages.length > 1) {
+        const last = apiMessages.at(-1);
+        apiMessages[apiMessages.length - 1] = {
           role: 'user',
           content: [
-            { type: 'text', text: lastMsg.content },
+            { type: 'text', text: last.content },
             { type: 'image_url', image_url: { url: videoDataUrl } },
           ],
         };
       }
 
-      const totalChars = apiMessages.reduce((s, m) => s + (typeof m.content === 'string' ? m.content.length : 500), 0);
-      console.log(`[Agent] input: ${apiMessages.length} msgs, ~${totalChars} chars (~${Math.ceil(totalChars / 4)} tokens)`);
+      console.log(`[Agent] model=${model}, ${apiMessages.length} messages${videoDataUrl && model === 'gemini' ? ', +video' : ''}`);
+      apiMessages.forEach((m, i) => {
+        if (typeof m.content === 'string') {
+          const preview = m.content.length > 200 ? m.content.slice(0, 200) + '…' : m.content;
+          console.log(`  [${i}] ${m.role} (${m.content.length} chars): ${preview}`);
+        } else {
+          const parts = m.content.map(p => p.type === 'text' ? `text(${p.text.length})` : `video`);
+          console.log(`  [${i}] ${m.role} [${parts.join(', ')}]`);
+        }
+      });
 
-      const fullText = await callAPI({ apiKey, model: modelSelect.value, messages: apiMessages });
-      console.log('[Agent] output:', fullText);
+      const fullText = await callAPI({ apiKey, model, messages: apiMessages });
+      console.log(`[Agent] output (${fullText.length} chars):`, fullText.slice(0, 300));
       if (!fullText) return;
       messages.push({ role: 'assistant', content: fullText });
 
-      const el = addMessage('assistant', fullText);
+      addMessage('assistant', fullText);
 
       const codeBlocks = extractCodeBlocks(fullText);
       if (codeBlocks.length > 0) {
-        editor.setCode(codeBlocks[codeBlocks.length - 1]);
+        editor.setCode(codeBlocks.at(-1));
         editor.evaluate();
       }
     } catch (err) {
@@ -468,7 +457,6 @@ export function createAIAssistant(editor) {
       else setStatus('');
     }, 1000);
     state.cooldownTimer = setTimeout(() => {
-      state.cooldownTimer = null;
       cancelCooldown();
       if (state.loopRunning && !state.isProcessing && state.pendingErrors.length === 0 && !state.errorTimer) {
         runLoopIteration();
@@ -481,7 +469,8 @@ export function createAIAssistant(editor) {
     const prompt = inputEl?.value?.trim();
     if (!prompt) { setStatus('Enter a prompt'); return; }
 
-    const snippet = await recordSnippet(4000, setStatus);
+    const isGemini = modelSelect.value === 'gemini';
+    const snippet = isGemini ? await recordSnippet(4000, setStatus) : null;
     if (!state.loopRunning) return;
     showSnippetVideo(snippet?.objectUrl);
 
@@ -494,8 +483,6 @@ export function createAIAssistant(editor) {
 
   const startLoop = () => {
     if (!inputEl?.value?.trim()) { inputEl?.focus(); return; }
-    savePromptToHistory(inputEl.value.trim());
-    refreshHistoryDropdown();
     state.loopRunning = true;
     setStatus('Starting...');
     if (!state.isProcessing) runLoopIteration();
@@ -517,7 +504,8 @@ export function createAIAssistant(editor) {
     if (loopCheck?.checked) {
       startLoop();
     } else {
-      const snippet = await recordSnippet(4000, setStatus);
+      const isGemini = modelSelect.value === 'gemini';
+      const snippet = isGemini ? await recordSnippet(4000, setStatus) : null;
       showSnippetVideo(snippet?.objectUrl);
       setStatus('Thinking...');
       await sendToAgent({ text: prompt, videoDataUrl: snippet?.dataUrl });
@@ -569,6 +557,49 @@ export function createAIAssistant(editor) {
     closePanel();
     aiBtn.classList.remove('active');
   });
+  const criticBtn = document.getElementById('ai-critic-btn');
+
+  const runCritic = async () => {
+    if (state.isProcessing) return;
+    state.isProcessing = true;
+    criticBtn.classList.add('recording');
+    showLoading(true);
+
+    try {
+      const snippet = await recordSnippet(4000, setStatus);
+      if (!snippet?.dataUrl) { setStatus('Recording failed'); return; }
+      showSnippetVideo(snippet.objectUrl);
+      setStatus('Critic listening...');
+
+      const criticMessages = [
+        { role: 'system', content: getCriticPrompt() },
+        { role: 'user', content: [
+          { type: 'text', text: 'Critique this performance.' },
+          { type: 'image_url', image_url: { url: snippet.dataUrl } },
+        ] },
+      ];
+
+      const critique = await callAPI({ apiKey, model: 'gemini', messages: criticMessages });
+      if (!critique) return;
+      addMessage('assistant', `**Critic:**\n${critique}`);
+
+      // Feed critique to coding agent
+      state.isProcessing = false;
+      criticBtn.classList.remove('recording');
+      const prompt = inputEl?.value?.trim();
+      const direction = prompt ? `\nUser direction: ${prompt}` : '';
+      await sendToAgent({ text: `Audio/visual critic feedback:\n${critique}${direction}\n\nApply these suggestions to improve the code.` });
+    } catch (err) {
+      console.error('Critic Error:', err);
+      showError('Critic Error', err);
+      state.isProcessing = false;
+      criticBtn.classList.remove('recording');
+      showLoading(false);
+      setStatus('');
+    }
+  };
+
+  criticBtn?.addEventListener('click', runCritic);
   sendBtn?.addEventListener('click', sendOnce);
   inputEl?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendOnce(); }
@@ -585,6 +616,20 @@ export function createAIAssistant(editor) {
   openPanel();
   aiBtn.classList.add('active');
   return { forwardError: (err) => queueError(err.message || err.toString()) };
+}
+
+// --- Critic prompt (Gemini only, audio/visual feedback) ---
+
+function getCriticPrompt() {
+  return `You are a concise music critic. You receive a short video+audio recording of a live-coded performance (Strudel + Hydra).
+
+Respond with ONLY a short structured list:
+
+**Hearing:** one line describing the current sound
+**Seeing:** one line describing the visuals
+**Improve:** 2-3 specific, actionable suggestions (e.g. "add syncopation to the hi-hats", "bass is too loud", "visuals need more movement")
+
+No filler, no praise, just observations and concrete next steps.`;
 }
 
 // --- System prompt ---
