@@ -1,9 +1,16 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { resolve } from 'path'
 import bundleAudioWorkletPlugin from 'vite-plugin-bundle-audioworklet'
 
-export default defineConfig({
-  plugins: [bundleAudioWorkletPlugin()],
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    bundleAudioWorkletPlugin(),
+    // Without an App Key, <polli-connect> still works; the consent screen then shows the hostname.
+    !loadEnv(mode, __dirname).VITE_POLLI_APP_KEY && {
+      name: 'drop-missing-app-key',
+      transformIndexHtml: (html) => html.replace(/\s*app-key="%VITE_POLLI_APP_KEY%"/, ''),
+    },
+  ],
   resolve: {
     alias: {
       '@strudel/codemirror': resolve(__dirname, '../../packages/codemirror/dist/index.mjs'),
@@ -19,4 +26,4 @@ export default defineConfig({
   optimizeDeps: {
     include: ['nanostores']
   }
-})
+}))

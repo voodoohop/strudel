@@ -20,16 +20,12 @@ for (const symbol of Object.keys(ireal[0])) {
   if (symbol.includes('^')) voicingAlias(symbol, symbol.replace('^', 'maj'), ireal);
 }
 
-let ai;
-
 const editor = new StrudelMirror({
   defaultOutput: webaudioOutput,
   getTime: () => getAudioContext().currentTime,
   transpiler,
   root: document.getElementById('editor'),
   initialCode: '',
-  onEvalError: (error) => ai?.forwardError(error),
-  onError: (error) => ai?.forwardError(error),
   prebake: async () => {
     initAudioOnFirstClick();
     const ds = 'https://raw.githubusercontent.com/felixroos/dough-samples/main';
@@ -48,8 +44,6 @@ const editor = new StrudelMirror({
       soft(registerSoundfonts()),
       soft(samples('https://raw.githubusercontent.com/tidalcycles/Dirt-Samples/master/strudel.json')),
       soft(samples(`${ds}/tidal-drum-machines.json`)),
-      soft(aliasBank('https://raw.githubusercontent.com/todepond/samples/main/tidal-drum-machines-alias.json')),
-      soft(samples(`${ds}/Dirt-Samples.json`)),
       soft(samples(gh('Bubobubobubobubo/Dough-Samples'))),
       soft(samples(gh('eddyflux/crate'))),
       soft(samples(gh('TristanCacqueray/mirus'))),
@@ -68,14 +62,15 @@ const editor = new StrudelMirror({
             'fr_birds/fr_birds_echo_humm_tape.wav',
           ],
           fr_ocean: ['724582__sachajulien__atlantic-ocean-waves.wav'],
-          bass: ['bass/drone0.wav'],
         }),
       ),
     ]);
+    // aliasBank only aliases banks that are already registered, so it runs after the samples load.
+    await soft(aliasBank('https://raw.githubusercontent.com/todepond/samples/main/tidal-drum-machines-alias.json'));
   },
 });
 
-ai = createAIAssistant(editor);
+const ai = createAIAssistant(editor);
 
 document.getElementById('play').addEventListener('click', () => editor.evaluate());
 document.getElementById('stop').addEventListener('click', () => {

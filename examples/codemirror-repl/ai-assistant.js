@@ -86,7 +86,7 @@ export function createAIAssistant(editor) {
   const messages = []; // chat history without editor context
   let busy = false;
   let controller = null;
-  let autoFixes = 0;
+  let autoFixes = MAX_AUTO_FIXES; // armed by the user's prompt, not by pressing play on their own code
   let pendingErrors = [];
   let errorTimer = null;
 
@@ -106,10 +106,7 @@ export function createAIAssistant(editor) {
 
   const send = async (text) => {
     const apiKey = connect?.apiKey;
-    if (!apiKey) {
-      addMessage('error', 'Connect your Pollinations account above to chat.');
-      return;
-    }
+    if (!apiKey) return;
     setBusy(true);
     addMessage('user', text);
     messages.push({ role: 'user', content: text });
@@ -204,7 +201,12 @@ export function createAIAssistant(editor) {
     e.preventDefault();
     const prompt = inputEl.value.trim();
     if (!prompt || busy) return;
+    if (!connect?.apiKey) {
+      addMessage('error', 'Connect your Pollinations account above to chat.');
+      return;
+    }
     initAudio(); // Enter is not a click, so unlock audio here too
+    cancel(); // errors queued from earlier code don't belong to this prompt
     autoFixes = 0;
     saveToHistory(prompt);
     refreshHistory();
@@ -219,6 +221,8 @@ export function createAIAssistant(editor) {
     }
   });
 
+  connect?.addEventListener('change', () => connect.apiKey || cancel());
+
   toggleBtn.addEventListener('click', () => {
     panel.hidden = !panel.hidden;
     toggleBtn.classList.toggle('active', !panel.hidden);
@@ -227,10 +231,7 @@ export function createAIAssistant(editor) {
   refreshHistory();
   addMessage('assistant', 'Describe the music you want and press Send. The AI writes Strudel code and plays it.');
 
-  return {
-    forwardError: (err) => queueError(err?.message || String(err)),
-    cancel,
-  };
+  return { cancel };
 }
 
 const systemPrompt = `You are a Strudel live-coding assistant. You write algorithmic music in Strudel (JavaScript Tidal Cycles) that plays in the browser.
