@@ -3,61 +3,45 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Strudel Haidra</title>
+    <title>Strudel AI REPL</title>
+    <script defer src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.57/dist/connect.js"></script>
   </head>
   <body>
     <main>
       <nav>
         <button id="play">play!</button>
         <button id="stop">stop~</button>
-        <button id="toggle-code" class="active">Code</button>
-        <button id="record-btn">Rec</button>
-        <button id="ai-assistant">Strudel Haidra</button>
+        <button id="ai-toggle" class="active">AI</button>
       </nav>
       <div class="container">
         <div id="editor"></div>
-        <div id="ai-panel" class="ai-panel">
-          <!-- Header -->
-          <div class="ai-header">
-            <div class="ai-header-top">
-              <h3>Strudel Haidra</h3>
-              <div class="ai-header-controls">
-                <select id="ai-model">
-                  <option value="gemini" selected>Gemini</option>
-                  <option value="kimi">Kimi</option>
-                  <option value="claude-large">Claude</option>
-                </select>
-                <button id="ai-close">&times;</button>
-              </div>
-            </div>
-            <div id="ai-user-bar" class="ai-user-bar">
-              <button id="ai-connect" class="ai-connect-btn">Connect with Pollinations</button>
-            </div>
+        <aside id="ai-panel" class="ai-panel">
+          <header class="ai-header">
+            <h3>Strudel AI</h3>
+            <select id="ai-model" title="Model">
+              <option value="openai/gpt-5.4-mini">GPT-5.4 mini</option>
+              <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash</option>
+              <option value="moonshotai/kimi-k3">Kimi K3</option>
+            </select>
+          </header>
+          <div class="ai-connect">
+            <polli-connect
+              app-key="%VITE_POLLI_APP_KEY%"
+              models="openai/gpt-5.4-mini,deepseek/deepseek-v4.1-flash,moonshotai/kimi-k3"
+              budget="5"
+              expiry="30"
+              label="Connect Pollinations to chat"
+            ></polli-connect>
           </div>
-          <!-- Messages -->
           <div id="ai-messages" class="ai-messages"></div>
-          <div id="ai-loading" class="ai-loading hidden">Thinking...</div>
-          <!-- Input bar (bottom) -->
-          <div class="ai-input-bar">
+          <form id="ai-form" class="ai-input">
+            <textarea id="ai-input" placeholder="Describe the music you want…" rows="2"></textarea>
             <div class="ai-input-row">
-              <textarea id="ai-input" placeholder="Describe the music you want..." rows="2"></textarea>
-              <select id="ai-history" title="Previous prompts">
-                <option value="" disabled selected>history</option>
-              </select>
+              <select id="ai-history" title="Previous prompts"></select>
+              <button id="ai-send" type="submit">Send</button>
             </div>
-            <div class="ai-input-controls">
-              <button id="ai-send-btn">Send</button>
-              <button id="ai-critic-btn" title="Record 4s and get Gemini audio/visual critique">Critic</button>
-              <label class="loop-label"><input id="ai-loop-check" type="checkbox"> Loop</label>
-              <label class="delay-label">
-                <input id="ai-delay" type="range" min="5" max="120" value="90" step="5">
-                <span id="ai-delay-value">90s</span>
-              </label>
-              <span id="ai-status" class="ai-status"></span>
-              <span id="token-stats" class="token-stats" title="Token usage"></span>
-            </div>
-          </div>
-        </div>
+          </form>
+        </aside>
       </div>
     </main>
     <script type="module" src="./main.js"></script>

@@ -317,8 +317,6 @@ export const connectToDestination = (input, channels = [0, 1]) => {
   });
 };
 
-export const getDestinationGain = () => destinationGain;
-
 export const panic = () => {
   if (destinationGain == null) {
     return;

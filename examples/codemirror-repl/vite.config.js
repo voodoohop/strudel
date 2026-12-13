@@ -13,7 +13,6 @@ export default defineConfig({
       '@strudel/mini': resolve(__dirname, '../../packages/mini'),
       '@strudel/tonal': resolve(__dirname, '../../packages/tonal'),
       '@strudel/transpiler': resolve(__dirname, '../../packages/transpiler'),
-      '@strudel/hydra': resolve(__dirname, '../../packages/hydra/hydra.mjs'),
       '@strudel/webaudio': resolve(__dirname, '../../packages/webaudio'),
     }
   },

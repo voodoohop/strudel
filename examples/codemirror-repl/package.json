@@ -19,7 +19,6 @@
     "@strudel/soundfonts": "workspace:*",
     "@strudel/tonal": "workspace:*",
     "@strudel/transpiler": "workspace:*",
-    "@strudel/hydra": "workspace:*",
     "@strudel/webaudio": "workspace:*"
   }
 }
