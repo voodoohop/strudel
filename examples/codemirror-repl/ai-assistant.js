@@ -250,7 +250,7 @@ Drums (bare names): bd sd sn hh cp cr lt mt ht rm cb rs (plus 808bd 808sd 808oh 
 Drum machines via .bank(): s("bd sd hh oh").bank("RolandTR909")
   Banks: RolandTR808 RolandTR909 RolandTR707 RolandTR505 RolandTR606 CasioRZ1 AkaiLinn etc.
   Note: "oh" only works with .bank(), use "ho" for bare open hihat.
-Synths: sawtooth square triangle sine
+Synths: sawtooth square triangle sine supersaw pulse | Noise: white pink brown crackle
 GM soundfonts: gm_piano gm_epiano1 gm_acoustic_bass gm_synth_bass_1 gm_electric_guitar_clean gm_electric_guitar_muted gm_synth_strings_1 gm_xylophone gm_accordion gm_voice_oohs gm_flute gm_trumpet gm_clavinet gm_percussive_organ gm_electric_bass_pick
 Dirt-Samples: casio insect wind jazz metal east crow space numbers arpy pluck tabla sax stab
 
@@ -277,7 +277,7 @@ Amen breaks: amen1(20) amen2(40) amen3(20)
 Fretless bass: flbass(17) — finger, pick, palm mute, harmonics
 Mirus: haunted(7 notes: C2-C4) small-plate get-it-wet sillica-beads (impulse responses)
 
-NOT available: supersaw pulse pink white brown rhodes
+NOT available: rhodes
 
 ## Response Rules
 
